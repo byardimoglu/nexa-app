@@ -1,0 +1,121 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "dev",
+			"type": "shell",
+			"command": "npm",
+			"args": [
+				"run",
+				"dev"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "dedupe:dryRun",
+			"type": "shell",
+			"command": "curl.exe",
+			"args": [
+				"-s",
+				"-X",
+				"POST",
+				"-H",
+				"Content-Type: application/json",
+				"-d",
+				"{\"dryRun\":true}",
+				"http://localhost:3000/api/vehicles/dedupe"
+			],
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "api:health",
+			"type": "shell",
+			"command": "powershell.exe",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"$ErrorActionPreference='Stop'; Invoke-RestMethod -Method Get -Uri 'http://localhost:3000/api/health/supabase' -TimeoutSec 30 | ConvertTo-Json -Depth 20"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "api:ping",
+			"type": "shell",
+			"command": "cmd.exe",
+			"args": [
+				"/c",
+				"curl -s http://localhost:3000/api/vehicles?limit=1"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "api:ping2",
+			"type": "shell",
+			"command": "cmd.exe",
+			"args": [
+				"/c",
+				"\"curl -s http://localhost:3000/api/vehicles?limit=1\""
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "api:ping:node",
+			"type": "shell",
+			"command": "node",
+			"args": [
+				"scripts/api-call.mjs",
+				"GET",
+				"http://localhost:3000/api/vehicles?limit=1"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "local:status",
+			"type": "shell",
+			"command": "powershell.exe",
+			"args": [
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"scripts/status-local.ps1"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "proc:next",
+			"type": "shell",
+			"command": "powershell.exe",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -match 'next\\s+dev' } | Select-Object ProcessId,CommandLine | Format-List | Out-String -Width 400"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "backup",
+			"type": "shell",
+			"command": "powershell.exe",
+			"args": [
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"scripts/backup.ps1"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		}
+	]
+}

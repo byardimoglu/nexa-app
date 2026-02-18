@@ -1,0 +1,30 @@
+.doc {
+  color: var(--foreground);
+}
+
+.actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.noPrint {
+  display: initial;
+}
+
+@media print {
+  .doc {
+    zoom: var(--nexa-print-scale, 1);
+  }
+
+  .noPrint {
+    display: none !important;
+  }
+
+  /* keep cards together where possible */
+  .avoidBreak {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

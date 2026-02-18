@@ -1,0 +1,173 @@
+@import "tailwindcss";
+
+:root {
+  /* Palette #1: Slate + Navy (corporate) */
+  --background: #f1f5f9;
+  --surface: #ffffff;
+  --surface-2: #e2e8f0;
+  --foreground: #0f172a;
+  --muted: #475569;
+  --border: rgba(15, 23, 42, 0.12);
+  --accent: #1e3a8a;
+  --accent-hover: #1d4ed8;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-montserrat);
+  --font-mono: var(--font-geist-mono);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0b1220;
+    --surface: #0f172a;
+    --surface-2: rgba(255, 255, 255, 0.06);
+    --foreground: #e5e7eb;
+    --muted: rgba(229, 231, 235, 0.72);
+    --border: rgba(229, 231, 235, 0.14);
+    --accent: #93c5fd;
+    --accent-hover: #bfdbfe;
+  }
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+}
+
+.nexa-nav-link {
+  white-space: nowrap;
+  text-decoration: none;
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 7px 11px;
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  transition: background-color 120ms ease, border-color 120ms ease;
+  display: block;
+}
+
+.nexa-nav-link:hover {
+  background: var(--surface-2);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+
+.nexa-nav-link:active {
+  background: color-mix(in srgb, var(--surface-2) 60%, var(--foreground) 8%);
+}
+
+.nexa-nav-link:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+button.nexa-nav-link {
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+button.nexa-nav-link:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.nexa-nav-logout {
+  background: color-mix(in srgb, var(--surface) 85%, #ef4444 15%);
+  border-color: color-mix(in srgb, var(--border) 70%, #ef4444 30%);
+}
+
+.nexa-nav-logout:hover {
+  background: color-mix(in srgb, var(--surface-2) 85%, #ef4444 15%);
+  border-color: color-mix(in srgb, var(--border) 60%, #ef4444 40%);
+}
+
+.nexa-login {
+  background: radial-gradient(
+      900px 520px at 50% 28%,
+      color-mix(in srgb, var(--accent) 12%, transparent),
+      transparent 60%
+    ),
+    var(--background);
+}
+
+.nexa-login-bg {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  filter: grayscale(1);
+  opacity: 0.2;
+}
+
+.nexa-login-card {
+  width: min(420px, 100%);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 20px 60px rgba(15, 23, 42, 0.18);
+  padding: 16px;
+  position: relative;
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(10px);
+}
+
+@media (prefers-color-scheme: dark) {
+  .nexa-login-bg {
+    filter: none;
+    opacity: 0.22;
+  }
+
+  .nexa-login-card {
+    background: rgba(15, 23, 42, 0.72);
+  }
+}
+
+@page {
+  size: A4;
+  margin: 10mm;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+
+  .nexa-shell {
+    display: block !important;
+    min-height: auto !important;
+  }
+
+  .nexa-shell-sidebar {
+    display: none !important;
+  }
+
+  .nexa-shell-content {
+    background: transparent !important;
+  }
+}
+
+/* Used briefly before auto-print to measure + fit. */
+html.nexa-print-layout body {
+  background: #ffffff;
+}
+
+html.nexa-print-layout .nexa-shell {
+  display: block;
+  min-height: auto;
+}
+
+html.nexa-print-layout .nexa-shell-sidebar {
+  display: none;
+}
+
+html.nexa-print-layout .nexa-shell-content {
+  background: transparent;
+}

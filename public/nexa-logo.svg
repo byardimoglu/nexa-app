@@ -1,0 +1,30 @@
+<svg width="128" height="128" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="g" x1="20" y1="16" x2="108" y2="112" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0F172A"/>
+      <stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="a" x1="40" y1="36" x2="92" y2="96" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E2E8F0"/>
+      <stop offset="1" stop-color="#FFFFFF"/>
+    </linearGradient>
+  </defs>
+
+  <circle cx="64" cy="64" r="56" fill="url(#g)"/>
+  <circle cx="64" cy="64" r="55" stroke="rgba(255,255,255,0.18)"/>
+
+  <!-- Stylized N mark -->
+  <path
+    d="M42 88V40h12l20 28V40h12v48H74L54 60v28H42z"
+    fill="url(#a)"
+    opacity="0.98"
+  />
+
+  <!-- Subtle diagonal accent -->
+  <path
+    d="M34 92c14-2 26-10 38-24 11-12 24-20 38-22"
+    stroke="rgba(255,255,255,0.20)"
+    stroke-width="4"
+    stroke-linecap="round"
+  />
+</svg>

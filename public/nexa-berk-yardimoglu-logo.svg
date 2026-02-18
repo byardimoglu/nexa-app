@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1200" height="400" viewBox="0 0 1200 400" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1fb6ff"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background (transparent) -->
+
+  <!-- Main Logo Text -->
+  <text x="200" y="200"
+        font-family="Inter, Arial, Helvetica, sans-serif"
+        font-size="140"
+        font-weight="700"
+        fill="#0b1f3a"
+        letter-spacing="8">
+    NEXA
+  </text>
+
+  <!-- Accent Arrow integrated near A -->
+  <polygon points="650,150 710,200 650,250"
+           fill="url(#accent)"/>
+
+  <!-- Divider line -->
+  <line x1="200" y1="235" x2="800" y2="235"
+        stroke="#9ca3af" stroke-width="2"/>
+
+  <!-- Name -->
+  <text x="420" y="300"
+        font-family="Inter, Arial, Helvetica, sans-serif"
+        font-size="42"
+        font-weight="500"
+        fill="#6b7280"
+        letter-spacing="2">
+    Berk YARDIMOĞLU
+  </text>
+</svg>

@@ -1,0 +1,87 @@
+name: Vehicle Prices Sync
+
+on:
+  schedule:
+    # TRT (UTC+3): 08:30 => 05:30 UTC
+    - cron: "30 5 * * *"
+  workflow_dispatch:
+    inputs:
+      priceKind:
+        description: "Which price to store from range"
+        required: false
+        default: "min"
+        type: choice
+        options:
+          - min
+          - max
+      dryRun:
+        description: "Dry run (no DB writes)"
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: vehicle-prices-sync
+      cancel-in-progress: false
+
+    steps:
+      - name: Call sync endpoint
+        env:
+          SYNC_URL: ${{ secrets.VEHICLE_PRICE_SYNC_URL }}
+          SYNC_KEY: ${{ secrets.VEHICLE_PRICE_SYNC_KEY }}
+          PRICE_KIND: ${{ github.event.inputs.priceKind || 'min' }}
+          DRY_RUN: ${{ github.event.inputs.dryRun || 'false' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${SYNC_URL:-}" ]]; then
+            echo "Missing secret VEHICLE_PRICE_SYNC_URL" >&2
+            exit 1
+          fi
+
+          # Build JSON body
+          if [[ "${DRY_RUN}" == "true" ]]; then
+            BODY=$(printf '{"priceKind":"%s","dryRun":true}' "${PRICE_KIND}")
+          else
+            BODY=$(printf '{"priceKind":"%s"}' "${PRICE_KIND}")
+          fi
+
+          echo "POST ${SYNC_URL} body=${BODY}"
+
+          # Call endpoint
+          if [[ -n "${SYNC_KEY:-}" ]]; then
+            RESP=$(curl -sS -X POST "${SYNC_URL}" \
+              -H 'content-type: application/json' \
+              -H "x-sync-key: ${SYNC_KEY}" \
+              --data "${BODY}")
+          else
+            # Allow running without key if deployment didn't set VEHICLE_PRICE_SYNC_KEY
+            RESP=$(curl -sS -X POST "${SYNC_URL}" \
+              -H 'content-type: application/json' \
+              --data "${BODY}")
+          fi
+
+          echo "Response: ${RESP}"
+
+          export RESP
+
+          node - <<'NODE'
+          const resp = process.env.RESP;
+          let json;
+          try {
+            json = JSON.parse(resp);
+          } catch (e) {
+            console.error('Invalid JSON response');
+            process.exit(1);
+          }
+          if (!json || json.ok !== true) {
+            console.error('Sync failed:', json?.error ?? json);
+            process.exit(1);
+          }
+          console.log('Sync OK. Summary:', json.summary);
+          NODE

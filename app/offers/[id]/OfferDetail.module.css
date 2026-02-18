@@ -1,0 +1,471 @@
+.doc {
+  --text: var(--foreground);
+  --muted: var(--muted);
+  --border: var(--border);
+  --bg-soft: var(--surface);
+  --bg-head: var(--surface-2);
+  --accent: var(--accent);
+  --success: #16a34a;
+  --danger: #dc2626;
+  --warning: #d97706;
+
+  color: var(--text);
+  font-family: inherit;
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 10%, transparent),
+    transparent
+  );
+  border-radius: 14px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.logoWrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12);
+}
+
+.logo {
+  width: 360px;
+  height: 120px;
+}
+
+.brandTitle {
+  font-weight: 800;
+  letter-spacing: 0.2px;
+}
+
+.brandSubtitle {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.meta {
+  text-align: right;
+  display: grid;
+  gap: 6px;
+}
+
+.metaLabel {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.metaValue {
+  font-weight: 800;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 700;
+  width: fit-content;
+  margin-left: auto;
+}
+
+.badgeDraft {
+  background: rgba(148, 163, 184, 0.18);
+}
+
+.badgeSent {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+}
+
+.badgeApproved {
+  background: rgba(22, 163, 74, 0.12);
+  border-color: rgba(22, 163, 74, 0.22);
+}
+
+.badgeRejected {
+  background: rgba(220, 38, 38, 0.10);
+  border-color: rgba(220, 38, 38, 0.22);
+}
+
+.badgeSold {
+  background: rgba(124, 58, 237, 0.10);
+  border-color: rgba(124, 58, 237, 0.20);
+}
+
+.section {
+  margin-top: 14px;
+}
+
+.sectionTitle {
+  font-size: 13px;
+  font-weight: 800;
+  margin: 0 0 8px;
+  letter-spacing: 0.1px;
+}
+
+.card {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
+  background: var(--bg-soft);
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.k {
+  color: var(--muted);
+}
+
+.vStrong {
+  font-weight: 700;
+}
+
+.tableHeaderRow {
+  background: var(--bg-head);
+}
+
+.tableWrap {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow-x: hidden;
+  background: var(--surface);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.th,
+.td {
+  text-align: left;
+  padding: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tr {
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.tr:first-child {
+  border-top: none;
+}
+
+.trSelected {
+  background: color-mix(in srgb, var(--success) 10%, transparent);
+}
+
+.input {
+  width: 150px;
+  border: 1px solid color-mix(in srgb, var(--border) 85%, rgba(15, 23, 42, 0.08));
+  border-radius: 12px;
+  padding: 8px 10px;
+  outline: none;
+  background: var(--surface);
+}
+
+.creditGrid {
+  display: grid;
+  grid-template-columns: 1fr 110px 90px;
+  gap: 8px;
+  align-items: center;
+}
+
+.input:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.actions {
+  margin-top: 10px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.primaryButton {
+  background: #0f172a;
+  color: white;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.primaryButton:hover {
+  background: #111f3a;
+}
+
+.primaryButton:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.noPrint {
+  display: initial;
+}
+
+.printOnly {
+  display: none;
+}
+
+.successText {
+  color: #047857;
+  font-weight: 600;
+}
+
+.errorText {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.summary {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
+  background: var(--surface);
+  display: grid;
+  gap: 8px;
+}
+
+.summaryRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.summaryRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+
+.iconButton {
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+  color: color-mix(in srgb, var(--foreground) 88%, transparent);
+  cursor: pointer;
+}
+
+.iconButton:hover {
+  background: color-mix(in srgb, var(--surface-2) 85%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--border));
+}
+
+.iconButton:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.icon {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.iconButtonSubtle {
+  appearance: none;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: color-mix(in srgb, var(--foreground) 58%, transparent);
+  cursor: pointer;
+}
+
+.iconButtonSubtle:hover {
+  color: color-mix(in srgb, var(--foreground) 86%, transparent);
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+  border-color: var(--border);
+}
+
+.summaryEditRow {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.inlineControls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inlineInput {
+  width: 120px;
+  border: 1px solid color-mix(in srgb, var(--border) 85%, rgba(15, 23, 42, 0.08));
+  border-radius: 10px;
+  padding: 6px 8px;
+  outline: none;
+  background: var(--surface);
+  text-align: right;
+  font-weight: 700;
+}
+
+.inlineStatus {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.inlineInput:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.inlineButton {
+  background: #0f172a;
+  color: white;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.inlineButton:hover {
+  background: #111f3a;
+}
+
+.inlineButtonSecondary {
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.inlineButton:disabled,
+.inlineButtonSecondary:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.summaryHighlight {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(250, 204, 21, 0.28);
+  font-weight: 900;
+}
+
+.note {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.hrTop {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+
+.paragraphs {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: color-mix(in srgb, var(--foreground) 88%, transparent);
+  display: grid;
+  gap: 10px;
+}
+
+@media print {
+  .doc {
+    /* Scale whole offer to fit a single A4 page when --nexa-print-scale is set. */
+    zoom: var(--nexa-print-scale, 1);
+  }
+
+  .th,
+  .td {
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+  }
+
+  .header,
+  .section,
+  .card,
+  .tableWrap {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .actions,
+  .primaryButton,
+  .noPrint {
+    display: none !important;
+  }
+
+  .printOnly {
+    display: inline !important;
+  }
+
+  .tableWrap {
+    overflow: visible;
+  }
+
+  .table {
+    min-width: 0;
+    table-layout: auto;
+  }
+
+  .input {
+    border: none;
+    padding: 0;
+    border-radius: 0;
+    width: auto;
+    box-shadow: none;
+  }
+}
