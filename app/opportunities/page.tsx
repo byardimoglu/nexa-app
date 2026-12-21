@@ -1,9 +1,21 @@
 "use client";
 
+import html2canvas from "html2canvas";
+import jsPDF from "jspdf";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import BrandLogo from "@/app/_components/BrandLogo";
+import PlakasizLogo from "@/app/_components/PlakasizLogo";
+import ui from "@/app/_components/panelUi.module.css";
 import { brandKey, normalizeForCompare } from "@/lib/text/normalize";
+import { getBrandLogoSrc } from "@/lib/vehicles/brandLogos";
 import { inferVehicleBrandKey, isGazelleVehicle } from "@/lib/vehicles/inferBrand";
+
+import styles from "./opportunities.module.css";
+
+const OPPORTUNITIES_PDF_EXPORT_WIDTH = 1500;
+const OPPORTUNITIES_PDF_CAPTURE_SCALE = 2.2;
+const OPPORTUNITIES_PDF_JPEG_QUALITY = 0.84;
 
 type ApiErr = { ok: false; error: string };
 
@@ -17,11 +29,20 @@ type UpdateApi = ApiOk<{ opportunity: Record<string, unknown> }> | ApiErr;
 
 type DeleteApi = ApiOk<{ id: string }> | ApiErr;
 
-type OpportunityRow = Record<string, unknown>;
-
 type VehicleRow = { id: string; brand?: string | null } & Record<string, unknown>;
 
 type DealerRow = { id: string; brand?: string | null; dealer_name?: string | null; city?: string | null } & Record<string, unknown>;
+
+/** API satırı: bilinen alanlar tipli, gerisi serbest. */
+type OpportunityRow = Record<string, unknown> & {
+  vehicle?: VehicleRow | null;
+  dealer?: DealerRow | null;
+  model_year?: unknown;
+  min_vehicle_count?: unknown;
+  special_price?: unknown;
+  dealer_price?: unknown;
+  list_price?: unknown;
+};
 
 type VehiclePriceRow = {
   id: string;
@@ -39,10 +60,13 @@ type OpportunityHistoryRow = {
   dealer_price: number | null;
 };
 
+/** Boş değerler ekranda tek tip görünsün. */
+const EMPTY = "—";
+
 function formatDate(value: unknown): string {
-  if (typeof value !== "string" || !value) return "-";
+  if (typeof value !== "string" || !value) return EMPTY;
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "-";
+  if (Number.isNaN(d.getTime())) return EMPTY;
   return d.toLocaleDateString("tr-TR");
 }
 
@@ -53,9 +77,9 @@ function formatIsoDate(value: unknown): string {
 }
 
 function formatIsoDateTr(value: unknown): string {
-  if (typeof value !== "string" || !value) return "-";
+  if (typeof value !== "string" || !value) return EMPTY;
   const s = value.slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return "-";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return EMPTY;
   return `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}`;
 }
 
@@ -65,8 +89,8 @@ function digitsOnly(value: string): string {
 
 function formatTry(n: unknown): string {
   const num = typeof n === "number" ? n : typeof n === "string" ? Number(n) : NaN;
-  if (!Number.isFinite(num)) return "-";
-  return `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(Math.trunc(num))}₺`;
+  if (!Number.isFinite(num)) return EMPTY;
+  return `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(Math.trunc(num))} ₺`;
 }
 
 function formatTryInput(value: string): string {
@@ -74,7 +98,7 @@ function formatTryInput(value: string): string {
   if (!digits) return "";
   const n = Number(digits);
   if (!Number.isFinite(n)) return "";
-  return `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(Math.trunc(n))}₺`;
+  return `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(Math.trunc(n))}\u00a0₺`;
 }
 
 function parseTryInput(value: string): number | null {
@@ -91,7 +115,6 @@ function formatPctChange(value: number | null): string {
   const digits = abs < 0.01 ? 2 : 1;
   const s = new Intl.NumberFormat("tr-TR", {
     style: "percent",
-    maximumFractionDigits: digits,
     minimumFractionDigits: digits,
   }).format(value);
   return value > 0 ? `+${s}` : s;
@@ -103,9 +126,42 @@ function getString(row: unknown, key: string): string {
   return typeof v === "string" ? v : "";
 }
 
+function getScalarString(row: unknown, key: string): string {
+  if (!row || typeof row !== "object") return "";
+  const v = (row as Record<string, unknown>)[key];
+  if (typeof v === "string") return v;
+  if (typeof v === "number" && Number.isFinite(v)) return String(v);
+  return "";
+}
+
+function vehicleModelYear(v: VehicleRow): string {
+  const modelYear = getScalarString(v, "model_year");
+  if (modelYear) return modelYear;
+
+  const registrationYear = getScalarString(v, "registration_year");
+  if (registrationYear) return registrationYear;
+
+  const year = getScalarString(v, "year");
+  return year;
+}
+
+// No model year here: the year belongs to the opportunity row, and this page
+// already prints it in its own "Model Yılı" column.
 function vehicleOptionLabel(v: VehicleRow): string {
   const parts = [getString(v, "brand"), getString(v, "model"), getString(v, "package_name"), getString(v, "engine_power")].filter(Boolean);
   return parts.length ? parts.join(" ") : String(v.id ?? "");
+}
+
+/** Tabloda iki satır: kalın marka + model, altında paket ve güç (paket adında güç zaten yazıyorsa tekrar etmez). */
+function vehicleTitleParts(v: VehicleRow | null | undefined, fallback: string): { name: string; pkg: string } {
+  if (!v) return { name: fallback || EMPTY, pkg: "" };
+  const name = [getString(v, "brand"), getString(v, "model")].filter(Boolean).join(" ");
+  const pkgName = getString(v, "package_name");
+  const power = getString(v, "engine_power");
+  const powerNum = (power.match(/\d+/) ?? [""])[0];
+  const pkgParts = [pkgName];
+  if (power && !(powerNum && pkgName.includes(powerNum))) pkgParts.push(power);
+  return { name: name || vehicleOptionLabel(v), pkg: pkgParts.filter(Boolean).join(" · ") };
 }
 
 function dealerOptionLabel(d: DealerRow): string {
@@ -146,6 +202,54 @@ function isoMonth(value: string): string {
   return value ? value.slice(0, 7) : "";
 }
 
+const MONTH_FMT = new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric" });
+
+/** "2026-03" → "Mart 2026" (yalnızca gösterim). */
+function monthLabel(monthKey: string): string {
+  const [y, m] = monthKey.split("-").map(Number);
+  if (!y || !m) return monthKey;
+  const s = MONTH_FMT.format(new Date(y, m - 1, 1));
+  return s.charAt(0).toLocaleUpperCase("tr-TR") + s.slice(1);
+}
+
+function modelYearOf(r: OpportunityRow, vehicle: VehicleRow | null): string {
+  const explicitYearRaw = r.model_year;
+  const explicitYear =
+    typeof explicitYearRaw === "number"
+      ? String(explicitYearRaw)
+      : typeof explicitYearRaw === "string" && explicitYearRaw.trim()
+        ? explicitYearRaw.trim()
+        : "";
+  return explicitYear || (vehicle ? vehicleModelYear(vehicle) : "");
+}
+
+function advantageOf(r: OpportunityRow): number {
+  const sp = r.special_price;
+  const dp = r.dealer_price;
+  const spN = typeof sp === "number" ? sp : Number(sp);
+  const dpN = typeof dp === "number" ? dp : Number(dp);
+  return Number.isFinite(spN) && Number.isFinite(dpN) ? dpN - spN : NaN;
+}
+
+function SearchIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 18 18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      className={styles.muted}
+    >
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M12.5 12.5L16 16" />
+    </svg>
+  );
+}
+
 export default function Page() {
   const [state, setState] = useState<
     | { status: "loading" }
@@ -156,8 +260,7 @@ export default function Page() {
   const [search, setSearch] = useState("");
   const [monthFilter, setMonthFilter] = useState(() => isoMonth(istanbulTodayISODate()));
   const [showAll, setShowAll] = useState(false);
-  const toolbarRef = useRef<HTMLDivElement | null>(null);
-  const [toolbarHeight, setToolbarHeight] = useState(0);
+  const exportRef = useRef<HTMLDivElement | null>(null);
 
   const [vehicles, setVehicles] = useState<VehicleRow[]>([]);
   const [dealers, setDealers] = useState<DealerRow[]>([]);
@@ -173,6 +276,7 @@ export default function Page() {
 
   const [dealDate, setDealDate] = useState(istanbulTodayISODate());
   const [vehicleBrand, setVehicleBrand] = useState("");
+  const [vehicleYear, setVehicleYear] = useState("");
   const [vehicleId, setVehicleId] = useState("");
   const [dealerId, setDealerId] = useState("");
   const [minVehicleCount, setMinVehicleCount] = useState("1");
@@ -217,30 +321,6 @@ export default function Page() {
     void loadList();
   }, [monthFilter, showAll]);
 
-  useEffect(() => {
-    if (state.status !== "success") {
-      setToolbarHeight(0);
-      return;
-    }
-
-    const el = toolbarRef.current;
-    if (!el) return;
-
-    const update = () => setToolbarHeight(el.getBoundingClientRect().height);
-    const raf = requestAnimationFrame(() => update());
-
-    if (typeof ResizeObserver === "undefined") {
-      return () => cancelAnimationFrame(raf);
-    }
-
-    const ro = new ResizeObserver(() => update());
-    ro.observe(el);
-    return () => {
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-    };
-  }, [state.status]);
-
   const rows = useMemo(() => (state.status === "success" ? state.data : []), [state]);
 
   const filteredRows = useMemo(() => {
@@ -250,18 +330,29 @@ export default function Page() {
     return rows.filter((r) => {
       const id = getString(r, "id");
       const dealDate = getString(r, "deal_date") || getString(r, "created_at");
-      const vehicle = (r as any).vehicle;
-      const dealer = (r as any).dealer;
+      const vehicle = r.vehicle;
+      const dealer = r.dealer;
 
       const brand = vehicle ? getString(vehicle, "brand") : "";
-      const vehicleLabel = vehicle ? vehicleOptionLabel(vehicle as any) : getString(r, "vehicle_id");
-      const dealerLabel = dealer ? dealerOptionLabel(dealer as any) : getString(r, "dealer_id");
+      const vehicleLabel = vehicle ? vehicleOptionLabel(vehicle) : getString(r, "vehicle_id");
+      const dealerLabel = dealer ? dealerOptionLabel(dealer) : getString(r, "dealer_id");
       const note = getString(r, "note");
+      // Searched separately now that the label carries no year: the same value the
+      // "Model Yılı" column shows, so typing 2026 still finds the row.
+      const modelYear =
+        getScalarString(r, "model_year") || (vehicle ? vehicleModelYear(vehicle) : "");
 
-      const hay = normalize([id, dealDate, brand, vehicleLabel, dealerLabel, note].filter(Boolean).join(" "));
+      const hay = normalize([id, dealDate, brand, vehicleLabel, modelYear, dealerLabel, note].filter(Boolean).join(" "));
       return hay.includes(q);
     });
   }, [rows, search]);
+
+  // Listede görünen satırların ortalama avantajı (bayi fiyatı − özel fiyat); yalnızca yüklenmiş veriden.
+  const avgAdvantage = useMemo(() => {
+    const values = filteredRows.map(advantageOf).filter((n) => Number.isFinite(n));
+    if (!values.length) return null;
+    return values.reduce((a, b) => a + b, 0) / values.length;
+  }, [filteredRows]);
 
   const vehicleBrandOptions = useMemo(() => {
     const set = new Set<string>();
@@ -273,7 +364,7 @@ export default function Page() {
     return Array.from(set).sort((a, b) => a.localeCompare(b, "tr"));
   }, [vehicles]);
 
-  const vehiclesFiltered = useMemo(() => {
+  const vehiclesByBrand = useMemo(() => {
     const b = brandKey(vehicleBrand);
     if (!b) return vehicles.filter((v) => !isGazelleVehicle(v as unknown as Record<string, unknown>));
     return vehicles.filter(
@@ -282,6 +373,30 @@ export default function Page() {
         (inferVehicleBrandKey(v as unknown as Record<string, unknown>) || brandKey(v.brand)) === b,
     );
   }, [vehicleBrand, vehicles]);
+
+  const vehicleYearOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const v of vehiclesByBrand) {
+      const y = vehicleModelYear(v as VehicleRow);
+      if (y) set.add(y);
+    }
+
+    // Araştırma / fırsat için model yılı serbest seçilebilsin diye 2020-2100 aralığını da ekle.
+    for (let y = 2020; y <= 2100; y += 1) set.add(String(y));
+
+    return Array.from(set).sort();
+  }, [vehiclesByBrand]);
+
+  const vehiclesFiltered = useMemo(() => {
+    // Model yılı fırsat alanıdır; araç listesini filtrelemez.
+    if (!vehicleId) return vehiclesByBrand;
+
+    const exists = vehiclesByBrand.some((v) => String(v.id) === String(vehicleId));
+    if (exists) return vehiclesByBrand;
+
+    const selected = vehicles.find((v) => String(v.id) === String(vehicleId));
+    return selected ? [selected, ...vehiclesByBrand] : vehiclesByBrand;
+  }, [vehicles, vehiclesByBrand, vehicleId]);
 
   const dealersFiltered = useMemo(() => {
     const b = brandKey(vehicleBrand);
@@ -334,6 +449,9 @@ export default function Page() {
     const brandToUse = selectedBrandFromVehicle || currentBrand;
     if (brandToUse) setVehicleBrand(brandToUse);
 
+    const yearToUse = selectedVehicle ? vehicleModelYear(selectedVehicle) : "";
+    if (yearToUse) setVehicleYear(yearToUse);
+
     const vehicleExists = Boolean(currentVehicleId && allVehicles.some((v) => String(v.id) === String(currentVehicleId)));
     const vehicleToUse = vehicleExists ? String(currentVehicleId) : "";
     setVehicleId(vehicleToUse);
@@ -374,6 +492,7 @@ export default function Page() {
     setDealDate(istanbulTodayISODate());
     setMinVehicleCount("1");
     setVehicleBrand("");
+    setVehicleYear("");
     setVehicleId("");
     setDealerId("");
     setSpecialPrice("");
@@ -406,22 +525,25 @@ export default function Page() {
     const vId = getString(row, "vehicle_id");
     setVehicleId(vId);
 
-    const vehicle = (row as any).vehicle;
-    setVehicleBrand(vehicle ? inferVehicleBrandKey(vehicle as Record<string, unknown>) || brandKey(getString(vehicle, "brand")) : "");
+    const vehicle = row.vehicle ?? undefined;
+    setVehicleBrand(vehicle ? inferVehicleBrandKey(vehicle) || brandKey(getString(vehicle, "brand")) : "");
+    const explicitYear = typeof row.model_year === "number" ? String(row.model_year) : "";
+    const vYear = explicitYear || (vehicle ? vehicleModelYear(vehicle) : "");
+    setVehicleYear(vYear);
 
     const dId = getString(row, "dealer_id");
     setDealerId(dId);
 
-    const mvc = String((row as any).min_vehicle_count ?? "1");
+    const mvc = String(row.min_vehicle_count ?? "1");
     setMinVehicleCount(mvc);
 
-    const sp = (row as any).special_price;
+    const sp = row.special_price;
     setSpecialPrice(sp === null || sp === undefined ? "" : formatTryInput(String(sp)));
 
-    const dp = (row as any).dealer_price;
+    const dp = row.dealer_price;
     setDealerPrice(dp === null || dp === undefined ? "" : formatTryInput(String(dp)));
 
-    const lp = (row as any).list_price;
+    const lp = row.list_price;
     setListPrice(lp === null || lp === undefined ? "" : formatTryInput(String(lp)));
 
     const n = getString(row, "note");
@@ -456,6 +578,9 @@ export default function Page() {
       return;
     }
 
+    const modelYearNum = vehicleYear ? Number(vehicleYear) : NaN;
+    const model_year = Number.isFinite(modelYearNum) ? Math.trunc(modelYearNum) : null;
+
     setFormState({ status: "saving" });
     try {
       let savedMonth = "";
@@ -472,12 +597,13 @@ export default function Page() {
             dealer_price: dp,
             list_price: lp,
             note: note.trim() ? note.trim() : null,
+            model_year,
           }),
         });
         const json = (await res.json().catch(() => null)) as CreateApi | null;
         if (!json) throw new Error("Geçersiz yanıt");
-        if (!res.ok || json.ok === false) throw new Error((json as any).error ?? `HTTP ${res.status}`);
-        savedMonth = isoMonth(formatIsoDate(getString((json as any).opportunity, "deal_date")) || dealDate);
+        if (!res.ok || json.ok === false) throw new Error(("error" in json ? json.error : undefined) ?? `HTTP ${res.status}`);
+        savedMonth = isoMonth(formatIsoDate(getString(json.opportunity, "deal_date")) || dealDate);
       } else {
         const id = getString(editing, "id");
         const res = await fetch(`/api/opportunities/${encodeURIComponent(id)}`, {
@@ -492,12 +618,13 @@ export default function Page() {
             dealer_price: dp,
             list_price: lp,
             note: note.trim() ? note.trim() : null,
+            model_year,
           }),
         });
         const json = (await res.json().catch(() => null)) as UpdateApi | null;
         if (!json) throw new Error("Geçersiz yanıt");
-        if (!res.ok || json.ok === false) throw new Error((json as any).error ?? `HTTP ${res.status}`);
-        savedMonth = isoMonth(formatIsoDate(getString((json as any).opportunity, "deal_date")) || dealDate);
+        if (!res.ok || json.ok === false) throw new Error(("error" in json ? json.error : undefined) ?? `HTTP ${res.status}`);
+        savedMonth = isoMonth(formatIsoDate(getString(json.opportunity, "deal_date")) || dealDate);
       }
 
       setCreateOpen(false);
@@ -525,7 +652,7 @@ export default function Page() {
     const res = await fetch(`/api/opportunities/${encodeURIComponent(id)}`, { method: "DELETE" });
     const json = (await res.json().catch(() => null)) as DeleteApi | null;
     if (!json) return window.alert("Geçersiz yanıt");
-    if (!res.ok || json.ok === false) return window.alert((json as any).error ?? `HTTP ${res.status}`);
+    if (!res.ok || json.ok === false) return window.alert(("error" in json ? json.error : undefined) ?? `HTTP ${res.status}`);
 
     await loadList();
   }
@@ -565,6 +692,38 @@ export default function Page() {
     }
   }
 
+  function closeHistory() {
+    setHistoryOpen(false);
+    setHistoryVehicle(null);
+    setHistoryState({ status: "idle" });
+  }
+
+  function closeForm() {
+    if (formState.status === "saving") return;
+    setCreateOpen(false);
+    setEditing(null);
+  }
+
+  // Escape: önce üstteki pencere (fiyat geçmişi), sonra form kapanır. Kayıt sürerken form açık kalır.
+  useEffect(() => {
+    if (!historyOpen && !createOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      if (historyOpen) {
+        setHistoryOpen(false);
+        setHistoryVehicle(null);
+        setHistoryState({ status: "idle" });
+        return;
+      }
+      if (createOpen && formState.status !== "saving") {
+        setCreateOpen(false);
+        setEditing(null);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [historyOpen, createOpen, formState.status]);
+
   const historyRows = useMemo(() => {
     if (historyState.status !== "success") {
       return [] as Array<{
@@ -572,11 +731,13 @@ export default function Page() {
         period: string;
         dateKey: string;
         monthKey: string;
+        idxInMonth: number;
         list_price: number | null;
         special_price: number | null;
         dealer_price: number | null;
         advantage: number | null;
         pctChangeVsPrev: number | null;
+        deltaVsPrev: number | null;
       }>;
     }
 
@@ -659,6 +820,8 @@ export default function Page() {
         typeof prevPrice === "number" && prevPrice > 0 && typeof curPrice === "number"
           ? (curPrice - prevPrice) / prevPrice
           : null;
+      const deltaVsPrev =
+        typeof prevPrice === "number" && prevPrice > 0 && typeof curPrice === "number" ? curPrice - prevPrice : null;
 
       const o = oppByMonth.get(p.monthKey);
       const sp = o?.special_price ?? null;
@@ -670,117 +833,479 @@ export default function Page() {
         period,
         dateKey: p.price_date,
         monthKey: p.monthKey,
+        idxInMonth: p.idxInMonth,
         list_price: p.list_price,
         special_price: sp,
         dealer_price: dp,
         advantage,
         pctChangeVsPrev,
+        deltaVsPrev,
       };
     });
   }, [historyState]);
 
+  function downloadPdfForCurrentList() {
+    if (filteredRows.length === 0) {
+      window.alert("Seçili listede araç bulunmuyor.");
+      return;
+    }
+
+    const container = exportRef.current;
+    if (!container) {
+      window.alert("PDF için görünüm hazırlanamadı.");
+      return;
+    }
+
+    const filenameBase = (() => {
+      if (showAll) return "firsatlar_tumu";
+      if (monthFilter) return `firsatlar_${monthFilter}`;
+      return "firsatlar";
+    })();
+
+    const scale = Math.max(OPPORTUNITIES_PDF_CAPTURE_SCALE, Math.min(3, (window.devicePixelRatio || 1) * 1.6));
+
+    void html2canvas(container, {
+      scale,
+      useCORS: true,
+      backgroundColor: "#ffffff",
+      width: OPPORTUNITIES_PDF_EXPORT_WIDTH,
+      windowWidth: OPPORTUNITIES_PDF_EXPORT_WIDTH,
+      logging: false,
+      scrollX: 0,
+      scrollY: 0,
+    })
+      .then((canvas) => {
+        const pdf = new jsPDF({
+          orientation: "landscape",
+          unit: "mm",
+          format: "a4",
+          compress: true,
+        });
+
+        const pdfWidth = pdf.internal.pageSize.getWidth();
+        const pdfHeight = pdf.internal.pageSize.getHeight();
+        const margin = 5;
+
+        const usableWidth = pdfWidth - margin * 2;
+        const usableHeight = pdfHeight - margin * 2;
+        const pageSliceHeightPx = Math.max(1, Math.floor(canvas.width * (usableHeight / usableWidth)));
+
+        let offsetY = 0;
+        let pageIndex = 0;
+
+        while (offsetY < canvas.height) {
+          const sliceHeight = Math.min(pageSliceHeightPx, canvas.height - offsetY);
+          const pageCanvas = document.createElement("canvas");
+          pageCanvas.width = canvas.width;
+          pageCanvas.height = sliceHeight;
+
+          const pageCtx = pageCanvas.getContext("2d");
+          if (!pageCtx) {
+            throw new Error("PDF sayfası hazırlanamadı.");
+          }
+
+          pageCtx.fillStyle = "#ffffff";
+          pageCtx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+          pageCtx.drawImage(
+            canvas,
+            0,
+            offsetY,
+            canvas.width,
+            sliceHeight,
+            0,
+            0,
+            pageCanvas.width,
+            pageCanvas.height,
+          );
+
+          const pageImgData = pageCanvas.toDataURL("image/jpeg", OPPORTUNITIES_PDF_JPEG_QUALITY);
+          const renderedHeight = (sliceHeight * usableWidth) / canvas.width;
+
+          if (pageIndex > 0) {
+            pdf.addPage();
+          }
+
+          pdf.addImage(
+            pageImgData,
+            "JPEG",
+            margin,
+            margin,
+            usableWidth,
+            renderedHeight,
+            undefined,
+            "MEDIUM",
+          );
+
+          offsetY += sliceHeight;
+          pageIndex += 1;
+        }
+
+        pdf.save(`${filenameBase}.pdf`);
+      })
+      .catch((err) => {
+        console.error(err);
+        window.alert("PDF oluşturulurken bir hata oluştu.");
+      });
+  }
+
+  const periodText = showAll ? "Tüm aylar" : monthFilter ? monthLabel(monthFilter) : "Bu ay";
+  const formBusy = formState.status === "saving";
+
   return (
-    <main style={{ padding: 16, fontSize: 13, lineHeight: 1.3 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-        <h1 style={{ margin: 0, fontSize: 20, letterSpacing: "-0.01em" }}>Fırsatlar</h1>
-        <button
-          type="button"
-          onClick={() => void openCreate()}
-          style={{
-            border: "1px solid rgba(0,0,0,0.15)",
-            background: "#111827",
-            color: "#fff",
-            borderRadius: 10,
-            padding: "9px 11px",
-            cursor: "pointer",
-            font: "inherit",
-          }}
-        >
-          Fırsat Ekle
-        </button>
+    <main className={`${ui.page} ${styles.root}`}>
+      <div className={ui.head}>
+        <div className={ui.titleBox}>
+          <h1 className={ui.h1}>Fırsatlar</h1>
+          <span className={ui.meta}>Bayilerden gelen aylık özel fiyatlar · {periodText}</span>
+        </div>
+        <div className={`${ui.actions} ${styles.headActions}`}>
+          <button
+            className={`${ui.btn} ${ui.btnSecondary}`}
+            type="button"
+            onClick={downloadPdfForCurrentList}
+            disabled={filteredRows.length === 0}
+            title="Seçili listedeki tüm araçları PDF olarak indir"
+          >
+            PDF paylaş
+          </button>
+          <button className={`${ui.btn} ${ui.btnPrimary}`} type="button" onClick={() => void openCreate()}>
+            Fırsat ekle
+          </button>
+        </div>
       </div>
 
-      {state.status === "loading" ? <p style={{ marginTop: 12 }}>Loading…</p> : null}
-      {state.status === "error" ? <p style={{ marginTop: 12, color: "#b91c1c" }}>{state.message}</p> : null}
+      <div className={styles.toolbar}>
+        <label className={styles.monthLabel}>
+          Ay
+          <input
+            type="month"
+            className={`${ui.input} ${styles.monthInput}`}
+            value={monthFilter}
+            onChange={(e) => setMonthFilter(e.target.value)}
+            disabled={showAll}
+            aria-label="Ay"
+          />
+        </label>
+        <button
+          className={ui.chip}
+          type="button"
+          onClick={() => setShowAll((v) => !v)}
+          aria-pressed={showAll}
+          title={showAll ? "Sadece seçili ayı göster" : "Tüm ayları göster"}
+        >
+          Tüm aylar
+        </button>
+        <label className={`${ui.search} ${styles.searchBox}`}>
+          <SearchIcon />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Marka, model, bayi, not ara"
+            aria-label="Fırsatlarda ara"
+          />
+        </label>
+        <div className={styles.count}>
+          <span>
+            {state.status === "loading"
+              ? "Fırsatlar yükleniyor…"
+              : state.status === "success"
+                ? `${filteredRows.length.toLocaleString("tr-TR")} fırsat${
+                    avgAdvantage != null ? ` · ort. avantaj ${formatTry(Math.round(avgAdvantage))}` : ""
+                  }`
+                : ""}
+          </span>
+          {search.trim() ? (
+            <button type="button" className={ui.linkBtn} onClick={() => setSearch("")}>
+              Aramayı temizle
+            </button>
+          ) : null}
+        </div>
+      </div>
 
-      {state.status === "success" ? (
+      {state.status === "error" ? (
+        <div className={ui.warnBox} role="alert">
+          <strong>Fırsatlar yüklenemedi.</strong> {state.message}
+        </div>
+      ) : null}
+
+      {state.status === "success" && rows.length === 0 ? (
+        <div className={ui.empty}>
+          {showAll ? "Kayıtlı fırsat yok." : `${periodText} için kayıtlı fırsat yok.`}{" "}
+          {!showAll ? (
+            <button type="button" className={ui.linkBtn} onClick={() => setShowAll(true)}>
+              Tüm ayları göster
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {state.status === "success" && rows.length > 0 ? (
+        <>
+          <div className={ui.tableWrap}>
+            <table className={`${ui.table} ${styles.table}`}>
+              <thead>
+                <tr>
+                  <th scope="col" className={styles.colVehicle}>Araç</th>
+                  <th scope="col" className={styles.colDate}>Tarih</th>
+                  <th scope="col" className={`${styles.colYear} ${styles.wrapHead}`}>Model yılı</th>
+                  <th scope="col" className={`${styles.colCount} ${styles.wrapHead} ${ui.right}`}>Min. adet</th>
+                  <th scope="col" className={`${styles.colPrice} ${ui.right}`}>Liste fiyatı</th>
+                  <th scope="col" className={`${styles.colPrice} ${ui.right}`}>Bayi fiyatı</th>
+                  <th scope="col" className={`${styles.colPrice} ${ui.right}`}>Özel fiyat</th>
+                  <th scope="col" className={`${styles.colAdv} ${ui.right}`}>Avantaj</th>
+                  <th scope="col" className={styles.colDealer}>Bayi</th>
+                  <th scope="col" className={styles.colNote}>Not</th>
+                  <th scope="col" className={styles.colActions}>
+                    <span className={styles.srOnly}>İşlem</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredRows.map((r, idx) => {
+                  const id = getString(r, "id") || String(idx);
+                  const deal_date = getString(r, "deal_date") || getString(r, "created_at");
+
+                  const vehicle = r.vehicle ?? null;
+                  const rowVehicleId = getString(r, "vehicle_id");
+                  const vLabel = vehicle ? vehicleOptionLabel(vehicle) : rowVehicleId;
+                  const title = vehicleTitleParts(vehicle, rowVehicleId);
+                  const vModelYear = modelYearOf(r, vehicle);
+
+                  const dealer = r.dealer ?? null;
+                  const dealerLabel = dealer ? dealerOptionLabel(dealer) : getString(r, "dealer_id") || EMPTY;
+
+                  const mvc = String(r.min_vehicle_count ?? EMPTY);
+                  const advantage = advantageOf(r);
+                  const noteText = getString(r, "note");
+                  const reveal = Boolean(dealerReveal[id]);
+                  const isOpen = historyOpen && historyVehicle?.id === rowVehicleId;
+
+                  return (
+                    <tr key={id} className={isOpen ? styles.selected : undefined}>
+                      <td>
+                        <button
+                          type="button"
+                          className={styles.vehBtn}
+                          onClick={() => void openHistory(rowVehicleId, vLabel)}
+                          title="Fiyat geçmişini aç"
+                        >
+                          <span className={styles.vehName}>{title.name}</span>
+                          {title.pkg ? <span className={styles.vehPkg}>{title.pkg}</span> : null}
+                        </button>
+                      </td>
+                      <td className={`${ui.num} ${styles.nowrap}`}>{formatDate(deal_date)}</td>
+                      <td className={ui.num}>{vModelYear || EMPTY}</td>
+                      <td className={`${ui.right} ${ui.num}`}>{mvc}</td>
+                      <td className={`${ui.right} ${ui.num} ${styles.nowrap} ${styles.listPrice}`}>{formatTry(r.list_price)}</td>
+                      <td className={`${ui.right} ${ui.num} ${styles.nowrap}`}>{formatTry(r.dealer_price)}</td>
+                      <td className={`${ui.right} ${ui.num} ${styles.nowrap} ${styles.special}`}>{formatTry(r.special_price)}</td>
+                      <td className={`${ui.right} ${ui.num} ${styles.nowrap} ${styles.adv}`}>
+                        {Number.isFinite(advantage) ? formatTry(advantage) : EMPTY}
+                      </td>
+                      <td>
+                        {dealer ? (
+                          reveal ? (
+                            <button
+                              type="button"
+                              className={styles.dealerText}
+                              onClick={() => setDealerReveal((prev) => ({ ...prev, [id]: false }))}
+                              title="Gizlemek için tıklayın"
+                            >
+                              {dealerLabel}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className={ui.linkBtn}
+                              onClick={() => setDealerReveal((prev) => ({ ...prev, [id]: true }))}
+                              aria-label={`${title.name}: bayiyi göster`}
+                            >
+                              Göster
+                            </button>
+                          )
+                        ) : (
+                          <span className={styles.muted}>{EMPTY}</span>
+                        )}
+                      </td>
+                      <td>
+                        {noteText ? (
+                          <span className={styles.note} title={noteText}>
+                            {noteText}
+                          </span>
+                        ) : (
+                          <span className={styles.muted}>{EMPTY}</span>
+                        )}
+                      </td>
+                      <td>
+                        <div className={styles.rowActions}>
+                          <button type="button" className={ui.linkBtn} onClick={() => void openEdit(r)}>
+                            Düzenle
+                          </button>
+                          <button
+                            type="button"
+                            className={`${ui.linkBtn} ${styles.danger}`}
+                            onClick={() => void onDelete(r)}
+                          >
+                            Sil
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {!filteredRows.length ? (
+                  <tr>
+                    <td colSpan={11} className={ui.muted}>
+                      Aramayla eşleşen fırsat yok.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+
+          <div className={ui.cardList}>
+            {filteredRows.map((r, idx) => {
+              const id = getString(r, "id") || String(idx);
+              const deal_date = getString(r, "deal_date") || getString(r, "created_at");
+              const vehicle = r.vehicle ?? null;
+              const rowVehicleId = getString(r, "vehicle_id");
+              const vLabel = vehicle ? vehicleOptionLabel(vehicle) : rowVehicleId;
+              const title = vehicleTitleParts(vehicle, rowVehicleId);
+              const vModelYear = modelYearOf(r, vehicle);
+              const dealer = r.dealer ?? null;
+              const dealerLabel = dealer ? dealerOptionLabel(dealer) : EMPTY;
+              const mvc = String(r.min_vehicle_count ?? EMPTY);
+              const advantage = advantageOf(r);
+              const noteText = getString(r, "note");
+              const reveal = Boolean(dealerReveal[id]);
+
+              return (
+                <div key={id} className={`${ui.vCard} ${styles.oCard}`}>
+                  <div className={styles.oTop}>
+                    <button
+                      type="button"
+                      className={styles.vehBtn}
+                      onClick={() => void openHistory(rowVehicleId, vLabel)}
+                    >
+                      <span className={styles.vehName}>{title.name}</span>
+                      {title.pkg ? <span className={styles.vehPkg}>{title.pkg}</span> : null}
+                    </button>
+                    <span className={styles.oWhen}>
+                      {formatDate(deal_date)}
+                      <br />
+                      {vModelYear ? `Model ${vModelYear}` : EMPTY}
+                    </span>
+                  </div>
+                  <div className={ui.vPriceRow}>
+                    <div className={ui.cellStack}>
+                      <span className={ui.label}>Özel fiyat</span>
+                      <span className={ui.big}>{formatTry(r.special_price)}</span>
+                    </div>
+                    <div className={ui.cellStackRight}>
+                      <span className={ui.label}>Avantaj</span>
+                      <span className={`${ui.big} ${styles.adv}`}>
+                        {Number.isFinite(advantage) ? formatTry(advantage) : EMPTY}
+                      </span>
+                    </div>
+                  </div>
+                  <div className={ui.vMeta}>
+                    <span>
+                      Liste {formatTry(r.list_price)} · Bayi {formatTry(r.dealer_price)}
+                    </span>
+                    <span>Min. {mvc} adet</span>
+                  </div>
+                  {noteText ? <div className={`${ui.band} ${ui.bandPlain}`}>{noteText}</div> : null}
+                  {dealer ? (
+                    <div className={styles.oDealer}>
+                      <span>Bayi</span>
+                      {reveal ? (
+                        <button
+                          type="button"
+                          className={styles.dealerText}
+                          onClick={() => setDealerReveal((prev) => ({ ...prev, [id]: false }))}
+                          title="Gizlemek için tıklayın"
+                        >
+                          {dealerLabel}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className={`${ui.linkBtn} ${styles.revealBtn}`}
+                          onClick={() => setDealerReveal((prev) => ({ ...prev, [id]: true }))}
+                          aria-label={`${title.name}: bayiyi göster`}
+                        >
+                          Göster
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
+                  <div className={styles.oActions}>
+                    <button type="button" className={`${ui.btn} ${ui.btnSecondary}`} onClick={() => void openEdit(r)}>
+                      Düzenle
+                    </button>
+                    <button
+                      type="button"
+                      className={`${ui.btn} ${ui.btnSecondary} ${ui.btnDanger}`}
+                      onClick={() => void onDelete(r)}
+                    >
+                      Sil
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+            {!filteredRows.length ? <p className={ui.empty}>Aramayla eşleşen fırsat yok.</p> : null}
+          </div>
+
+          <p className={ui.note}>
+            Avantaj, bayi fiyatı ile özel fiyat arasındaki farktır. Bayi adı listede ve paylaşılan PDF&apos;te gizlidir;
+            &quot;Göster&quot; ile yalnızca bu ekranda açılır. Araç adına dokununca fiyat geçmişi açılır.
+          </p>
+        </>
+      ) : null}
+
+      {state.status === "success" && filteredRows.length ? (
         <div
+          ref={exportRef}
+          aria-hidden="true"
           style={{
-            marginTop: 12,
-            border: "1px solid rgba(0,0,0,0.12)",
-            borderRadius: 12,
-            background: "var(--surface)",
-            overflowY: "auto",
-            overflowX: "hidden",
-            maxHeight: "72vh",
+            position: "fixed",
+            top: -10000,
+            left: -10000,
+            width: OPPORTUNITIES_PDF_EXPORT_WIDTH,
+            padding: 28,
+            background: "#ffffff",
+            color: "#111827",
+            fontSize: 14,
+            lineHeight: 1.45,
+            boxSizing: "border-box",
+            pointerEvents: "none",
           }}
         >
           <div
-            ref={toolbarRef}
             style={{
-              position: "sticky",
-              top: 0,
-              zIndex: 10,
-              padding: 10,
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
-              gap: 10,
-              flexWrap: "wrap",
-              background: "rgba(255,255,255,0.98)",
-              borderBottom: "1px solid rgba(0,0,0,0.08)",
-              backdropFilter: "blur(8px)",
+              gap: 16,
+              marginBottom: 18,
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Ara…"
-                style={{
-                  padding: "9px 11px",
-                  borderRadius: 10,
-                  border: "1px solid rgba(0,0,0,0.15)",
-                  font: "inherit",
-                  minWidth: 260,
-                }}
-              />
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <label style={{ display: "flex", alignItems: "center", gap: 6, color: "rgba(17,24,39,0.7)", fontSize: 13 }}>
-                  <span>Tarih:</span>
-                  <input
-                    type="month"
-                    value={monthFilter}
-                    onChange={(e) => setMonthFilter(e.target.value)}
-                    disabled={showAll}
-                    style={{
-                      padding: "7px 10px",
-                      borderRadius: 10,
-                      border: "1px solid rgba(0,0,0,0.15)",
-                      font: "inherit",
-                    }}
-                  />
-                </label>
-
-                <button
-                  type="button"
-                  onClick={() => setShowAll((v) => !v)}
-                  style={{
-                    border: "1px solid rgba(0,0,0,0.15)",
-                    background: showAll ? "#111827" : "white",
-                    color: showAll ? "white" : "#111827",
-                    borderRadius: 10,
-                    padding: "7px 10px",
-                    cursor: "pointer",
-                    font: "inherit",
-                    whiteSpace: "nowrap",
-                  }}
-                  title={showAll ? "Sadece seçili ayı göster" : "Tüm ayları göster"}
-                >
-                  {showAll ? "Tümü (Açık)" : "Tümü"}
-                </button>
-              </div>
-              <span style={{ color: "rgba(17,24,39,0.7)", fontSize: 13 }}>Toplam: {filteredRows.length}</span>
+            <div style={{ padding: "6px 4px" }}>
+              <PlakasizLogo size={44} tone="onLight" />
+            </div>
+            <div
+              style={{
+                marginLeft: "auto",
+                textAlign: "right",
+                fontSize: 18,
+                color: "rgba(15,23,42,0.9)",
+              }}
+            >
+              <div style={{ fontSize: 26, fontWeight: 700 }}>Fırsatlar listesi</div>
+              <div style={{ fontSize: 20 }}>Toplam {filteredRows.length} araç</div>
             </div>
           </div>
 
@@ -790,228 +1315,117 @@ export default function Page() {
               borderCollapse: "separate",
               borderSpacing: 0,
               tableLayout: "fixed",
-              fontSize: 12,
-              lineHeight: 1.25,
+              fontSize: 12.5,
             }}
           >
             <colgroup>
               <col style={{ width: "4%" }} />
-              <col style={{ width: "10%" }} />
-              <col style={{ width: "26%" }} />
+              <col style={{ width: "9%" }} />
+              <col style={{ width: "30%" }} />
+              {/* Model Yılı — the label no longer carries the year, so the shared PDF
+                  would otherwise lose it entirely. Taken out of the Araç column so the
+                  ten widths still add up to 100%. */}
+              <col style={{ width: "6%" }} />
               <col style={{ width: "7%" }} />
-              <col style={{ width: "8%" }} />
-              <col style={{ width: "8%" }} />
+              <col style={{ width: "9%" }} />
+              <col style={{ width: "9%" }} />
+              <col style={{ width: "9%" }} />
               <col style={{ width: "8%" }} />
               <col style={{ width: "9%" }} />
-              <col style={{ width: "10%" }} />
-              <col style={{ width: "10%" }} />
-              <col style={{ width: "8%" }} />
             </colgroup>
             <thead>
               <tr>
-                {[
-                  { label: "Sıra", width: 60 },
-                  { label: "Tarih", width: 120 },
-                  { label: "Araç", width: 320 },
-                  { label: "Min.Adet", width: 170 },
-                  { label: "Özel Fiyat", width: 130 },
-                  { label: "Bayi Fiyatı", width: 130 },
-                  { label: "Liste Fiyatı", width: 130 },
-                  { label: "Avantaj", width: 160 },
-                  { label: "Bayi Adı", width: 220 },
-                  { label: "Notlar", width: 260 },
-                  { label: "İşlem", width: 140 },
-                ].map((h) => (
-                  <th
-                    key={h.label}
-                    style={{
-                      position: "sticky",
-                      top: toolbarHeight,
-                      zIndex: 9,
-                      textAlign: "left",
-                      fontSize: 11,
-                      color: "rgba(17,24,39,0.7)",
-                      background: "rgba(255,255,255,0.98)",
-                      borderBottom: "1px solid rgba(0,0,0,0.08)",
-                      padding: "10px 12px",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {h.label}
-                  </th>
-                ))}
+                {["Sıra", "Tarih", "Araç", "Model yılı", "Min. adet", "Özel fiyat", "Bayi fiyatı", "Liste fiyatı", "Avantaj", "Notlar"].map(
+                  (label) => (
+                    <th
+                      key={label}
+                      style={{
+                        textAlign: "left",
+                        fontSize: 11,
+                        fontWeight: 700,
+                        color: "rgba(15,23,42,0.7)",
+                        borderBottom: "1px solid rgba(148,163,184,0.6)",
+                        padding: "10px 12px",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {label}
+                    </th>
+                  ),
+                )}
               </tr>
             </thead>
-
             <tbody>
               {filteredRows.map((r, idx) => {
-                const id = getString(r, "id") || String(idx);
                 const deal_date = getString(r, "deal_date") || getString(r, "created_at");
 
-                const vehicle = (r as any).vehicle as VehicleRow | null;
-                const vehicleId = getString(r, "vehicle_id");
-                const vLabel = vehicle ? vehicleOptionLabel(vehicle) : vehicleId;
+                const vehicle = r.vehicle ?? null;
+                const rowVehicleId = getString(r, "vehicle_id");
+                const vLabel = vehicle ? vehicleOptionLabel(vehicle) : rowVehicleId;
+                const vModelYear =
+                  getScalarString(r, "model_year") || (vehicle ? vehicleModelYear(vehicle) : "");
 
-                const dealer = (r as any).dealer as DealerRow | null;
-                const dealerLabel = dealer ? dealerOptionLabel(dealer) : getString(r, "dealer_id") || "-";
-
-                const mvc = String((r as any).min_vehicle_count ?? "-");
-                const sp = (r as any).special_price;
-                const dp = (r as any).dealer_price;
-                const lp = (r as any).list_price;
-
-                const spN = typeof sp === "number" ? sp : Number(sp);
-                const dpN = typeof dp === "number" ? dp : Number(dp);
-                const advantage = Number.isFinite(spN) && Number.isFinite(dpN) ? dpN - spN : NaN;
+                const mvc = String(r.min_vehicle_count ?? "-");
+                const advantage = advantageOf(r);
 
                 const noteText = getString(r, "note");
 
-                const reveal = Boolean(dealerReveal[id]);
-
                 return (
-                  <tr key={id}>
-                    <td style={{ padding: "10px 12px", borderBottom: "1px solid rgba(0,0,0,0.06)", color: "rgba(17,24,39,0.7)" }}>
-                      {idx + 1}
-                    </td>
+                  <tr key={getString(r, "id") || String(idx)}>
+                    <td style={{ padding: "10px 12px", borderBottom: "1px solid #e5e7eb", color: "rgba(17,24,39,0.75)" }}>{idx + 1}</td>
                     <td
                       style={{
                         padding: "10px 12px",
-                        borderBottom: "1px solid rgba(0,0,0,0.06)",
+                        borderBottom: "1px solid #e5e7eb",
                         whiteSpace: "nowrap",
                         fontVariantNumeric: "tabular-nums",
                       }}
                     >
                       {formatDate(deal_date)}
                     </td>
-                    <td style={{ padding: "10px 12px", borderBottom: "1px solid rgba(0,0,0,0.06)", overflow: "hidden" }}>
-                      <button
-                        type="button"
-                        onClick={() => void openHistory(vehicleId, vLabel)}
-                        style={{
-                          border: "none",
-                          background: "transparent",
-                          padding: 0,
-                          cursor: "pointer",
-                          color: "#111827",
-                          textDecoration: "underline",
-                          textUnderlineOffset: 2,
-                          textAlign: "left",
-                          font: "inherit",
-                          maxWidth: "100%",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {vLabel || "-"}
-                      </button>
+                    <td
+                      style={{
+                        padding: "10px 12px",
+                        borderBottom: "1px solid #e5e7eb",
+                        whiteSpace: "normal",
+                        verticalAlign: "top",
+                      }}
+                    >
+                      <span style={{ display: "inline-flex", alignItems: "flex-start", gap: 8 }}>
+                        {(() => {
+                          const firstWord = (vLabel || "").split(" ")[0] ?? "";
+                          const logoSrc = getBrandLogoSrc(firstWord);
+                          return logoSrc ? <BrandLogo brand={firstWord} size={20} /> : null;
+                        })()}
+                        <span>{vLabel || "-"}</span>
+                      </span>
                     </td>
-                    <td style={{ padding: "10px 12px", borderBottom: "1px solid rgba(0,0,0,0.06)", textAlign: "right" }}>{mvc}</td>
-                    <td style={{ padding: "10px 12px", borderBottom: "1px solid rgba(0,0,0,0.06)", textAlign: "right" }}>{formatTry(sp)}</td>
-                    <td style={{ padding: "10px 12px", borderBottom: "1px solid rgba(0,0,0,0.06)", textAlign: "right" }}>{formatTry(dp)}</td>
-                    <td style={{ padding: "10px 12px", borderBottom: "1px solid rgba(0,0,0,0.06)", textAlign: "right" }}>{formatTry(lp)}</td>
-                    <td style={{ padding: "10px 12px", borderBottom: "1px solid rgba(0,0,0,0.06)", textAlign: "right" }}>
+                    <td
+                      style={{
+                        padding: "10px 12px",
+                        borderBottom: "1px solid #e5e7eb",
+                        whiteSpace: "nowrap",
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {vModelYear || "-"}
+                    </td>
+                    <td style={{ padding: "10px 12px", borderBottom: "1px solid #e5e7eb", textAlign: "right" }}>{mvc}</td>
+                    <td style={{ padding: "10px 12px", borderBottom: "1px solid #e5e7eb", textAlign: "right" }}>{formatTry(r.special_price)}</td>
+                    <td style={{ padding: "10px 12px", borderBottom: "1px solid #e5e7eb", textAlign: "right" }}>{formatTry(r.dealer_price)}</td>
+                    <td style={{ padding: "10px 12px", borderBottom: "1px solid #e5e7eb", textAlign: "right" }}>{formatTry(r.list_price)}</td>
+                    <td style={{ padding: "10px 12px", borderBottom: "1px solid #e5e7eb", textAlign: "right" }}>
                       {Number.isFinite(advantage) ? formatTry(advantage) : "-"}
                     </td>
-                    <td style={{ padding: "10px 12px", borderBottom: "1px solid rgba(0,0,0,0.06)", overflow: "hidden" }}>
-                      {dealer ? (
-                        reveal ? (
-                          <button
-                            type="button"
-                            onClick={() => setDealerReveal((prev) => ({ ...prev, [id]: false }))}
-                            title="Gizlemek için tıklayın"
-                            style={{
-                              border: "none",
-                              background: "transparent",
-                              padding: 0,
-                              cursor: "pointer",
-                              font: "inherit",
-                              color: "#111827",
-                              textDecoration: "underline",
-                              textUnderlineOffset: 2,
-                              textAlign: "left",
-                              maxWidth: "100%",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {dealerLabel}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setDealerReveal((prev) => ({ ...prev, [id]: true }))}
-                            style={{
-                              border: "1px solid rgba(0,0,0,0.15)",
-                              background: "white",
-                              borderRadius: 10,
-                              padding: "6px 9px",
-                              cursor: "pointer",
-                              font: "inherit",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            Bayi Gör
-                          </button>
-                        )
-                      ) : (
-                        <span>-</span>
-                      )}
-                    </td>
-                    <td style={{ padding: "10px 12px", borderBottom: "1px solid rgba(0,0,0,0.06)", overflow: "hidden" }}>
-                      {noteText ? (
-                        <span
-                          title={noteText}
-                          style={{
-                            display: "-webkit-box",
-                            WebkitLineClamp: 2,
-                            WebkitBoxOrient: "vertical",
-                            overflow: "hidden",
-                          }}
-                        >
-                          {noteText}
-                        </span>
-                      ) : (
-                        <span style={{ color: "rgba(17,24,39,0.55)" }}>-</span>
-                      )}
-                    </td>
-                    <td style={{ padding: "10px 12px", borderBottom: "1px solid rgba(0,0,0,0.06)" }}>
-                      <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
-                        <button
-                          type="button"
-                          onClick={() => void openEdit(r)}
-                          style={{
-                            border: "1px solid rgba(0,0,0,0.15)",
-                            background: "white",
-                            borderRadius: 10,
-                            padding: "6px 9px",
-                            cursor: "pointer",
-                            font: "inherit",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          Düzenle
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void onDelete(r)}
-                          style={{
-                            border: "1px solid rgba(0,0,0,0.15)",
-                            background: "white",
-                            borderRadius: 10,
-                            padding: "6px 9px",
-                            cursor: "pointer",
-                            font: "inherit",
-                            color: "#b91c1c",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          Sil
-                        </button>
-                      </div>
+                    <td
+                      style={{
+                        padding: "10px 12px",
+                        borderBottom: "1px solid #e5e7eb",
+                        whiteSpace: "normal",
+                        verticalAlign: "top",
+                      }}
+                    >
+                      {noteText || "-"}
                     </td>
                   </tr>
                 );
@@ -1022,86 +1436,62 @@ export default function Page() {
       ) : null}
 
       {createOpen ? (
-        <div
-          onClick={() => {
-            if (formState.status === "saving") return;
-            setCreateOpen(false);
-            setEditing(null);
-          }}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.45)",
-            display: "grid",
-            placeItems: "center",
-            padding: 16,
-            zIndex: 60,
-          }}
-        >
-          <div
+        <div className={ui.backdrop} onClick={closeForm}>
+          <section
+            className={ui.sheet}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="opportunity-form-title"
             onClick={(e) => e.stopPropagation()}
-            style={{
-              width: "min(920px, 100%)",
-              maxHeight: "min(90vh, 900px)",
-              overflow: "auto",
-              background: "white",
-              borderRadius: 14,
-              border: "1px solid rgba(0,0,0,0.12)",
-              boxShadow: "0 20px 60px rgba(0,0,0,0.35)",
-              padding: 14,
-            }}
           >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-              <strong>{editing ? "Fırsat Düzenle" : "Fırsat Ekle"}</strong>
-              <button
-                type="button"
-                onClick={() => {
-                  if (formState.status === "saving") return;
-                  setCreateOpen(false);
-                  setEditing(null);
-                }}
-                style={{
-                  border: "1px solid rgba(0,0,0,0.15)",
-                  background: "white",
-                  borderRadius: 10,
-                  padding: "6px 10px",
-                  cursor: formState.status === "saving" ? "not-allowed" : "pointer",
-                }}
-              >
+            <span className={ui.grabber} aria-hidden="true" />
+            <div className={ui.sheetHead}>
+              <div className={ui.titleBox}>
+                <h2 id="opportunity-form-title" className={ui.h2}>
+                  {editing ? "Fırsatı düzenle" : "Fırsat ekle"}
+                </h2>
+                <span className={ui.sectionSub}>Araç, özel fiyat ve bayi fiyatı zorunlu. Avantaj, bayi fiyatı ile özel fiyatın farkıdır.</span>
+              </div>
+              <button type="button" className={ui.closeBtn} onClick={closeForm} disabled={formBusy}>
                 Kapat
               </button>
             </div>
 
-            {formState.status === "loading" ? <p style={{ marginTop: 12 }}>Form yükleniyor…</p> : null}
-            {formState.status === "error" ? <p style={{ marginTop: 12, color: "#b91c1c" }}>{formState.message}</p> : null}
+            {formState.status === "loading" ? <p className={ui.note}>Form yükleniyor…</p> : null}
+            {formState.status === "error" ? (
+              <p className={ui.errorText} role="alert">
+                {formState.message}
+              </p>
+            ) : null}
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 12 }}>
-              <label style={{ display: "grid", gap: 6 }}>
-                <span style={{ fontSize: 12, color: "rgba(17,24,39,0.7)" }}>Tarih</span>
+            <div className={ui.form}>
+              <label className={ui.fieldLabel}>
+                Tarih
                 <input
                   type="date"
+                  className={`${ui.input} ${styles.control}`}
                   value={dealDate}
                   onChange={(e) => setDealDate(e.target.value)}
-                  disabled={formState.status === "saving"}
-                  style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
+                  disabled={formBusy}
                 />
               </label>
 
-              <label style={{ display: "grid", gap: 6 }}>
-                <span style={{ fontSize: 12, color: "rgba(17,24,39,0.7)" }}>Araç Markası</span>
+              <label className={ui.fieldLabel}>
+                Araç markası
                 <select
+                  className={`${ui.select} ${styles.control}`}
                   value={vehicleBrand}
                   onChange={(e) => {
                     const nextBrand = e.target.value;
                     setVehicleBrand(nextBrand);
+                    setVehicleYear("");
                     const nextVehicleId = "";
                     setVehicleId(nextVehicleId);
                     const nextDealer = dealers.find((d) => brandKey(d.brand) === brandKey(nextBrand));
                     setDealerId(nextDealer?.id ? String(nextDealer.id) : "");
                     void updateListPriceFromVehicle(nextVehicleId);
                   }}
-                  disabled={formState.status === "saving"}
-                  style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
+                  disabled={formBusy}
                 >
                   <option value="">Marka seçin…</option>
                   {vehicleBrandOptions.map((b) => (
@@ -1112,17 +1502,38 @@ export default function Page() {
                 </select>
               </label>
 
-              <label style={{ display: "grid", gap: 6, gridColumn: "1 / -1" }}>
-                <span style={{ fontSize: 12, color: "rgba(17,24,39,0.7)" }}>Araç</span>
+              <label className={ui.fieldLabel}>
+                Model yılı
                 <select
+                  className={`${ui.select} ${styles.control}`}
+                  value={vehicleYear}
+                  onChange={(e) => {
+                    const nextYear = e.target.value;
+                    // Model yılı sadece filtre; seçilmiş aracı ve liste fiyatını koru.
+                    setVehicleYear(nextYear);
+                  }}
+                  disabled={formBusy || !vehicleBrand.trim() || vehicleYearOptions.length === 0}
+                >
+                  <option value="">{vehicleBrand.trim() ? "Tümü" : "Önce marka seçin…"}</option>
+                  {vehicleYearOptions.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className={`${ui.fieldLabel} ${ui.formWide}`}>
+                Araç
+                <select
+                  className={`${ui.select} ${styles.control}`}
                   value={vehicleId}
                   onChange={(e) => {
                     const next = e.target.value;
                     setVehicleId(next);
                     void updateListPriceFromVehicle(next);
                   }}
-                  disabled={formState.status === "saving" || !vehicleBrand.trim()}
-                  style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
+                  disabled={formBusy || !vehicleBrand.trim()}
                 >
                   <option value="">{vehicleBrand.trim() ? "Araç seçin…" : "Önce marka seçin…"}</option>
                   {vehiclesFiltered.map((v) => (
@@ -1133,58 +1544,58 @@ export default function Page() {
                 </select>
               </label>
 
-              <label style={{ display: "grid", gap: 6 }}>
-                <span style={{ fontSize: 12, color: "rgba(17,24,39,0.7)" }}>Min.Adet</span>
+              <label className={ui.fieldLabel}>
+                Min. adet
                 <input
+                  className={`${ui.input} ${styles.control}`}
                   value={minVehicleCount}
                   onChange={(e) => setMinVehicleCount(e.target.value)}
                   inputMode="numeric"
-                  disabled={formState.status === "saving"}
-                  style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
+                  disabled={formBusy}
                 />
               </label>
 
-              <label style={{ display: "grid", gap: 6 }}>
-                <span style={{ fontSize: 12, color: "rgba(17,24,39,0.7)" }}>Özel Fiyat</span>
+              <label className={ui.fieldLabel}>
+                Özel fiyat
                 <input
+                  className={`${ui.input} ${styles.control}`}
                   value={specialPrice}
                   onChange={(e) => setSpecialPrice(formatTryInput(e.target.value))}
                   inputMode="numeric"
-                  disabled={formState.status === "saving"}
-                  style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
+                  disabled={formBusy}
                 />
               </label>
 
-              <label style={{ display: "grid", gap: 6 }}>
-                <span style={{ fontSize: 12, color: "rgba(17,24,39,0.7)" }}>Bayi Fiyatı</span>
+              <label className={ui.fieldLabel}>
+                Bayi fiyatı
                 <input
+                  className={`${ui.input} ${styles.control}`}
                   value={dealerPrice}
                   onChange={(e) => setDealerPrice(formatTryInput(e.target.value))}
                   inputMode="numeric"
-                  disabled={formState.status === "saving"}
-                  style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
+                  disabled={formBusy}
                 />
               </label>
 
-              <label style={{ display: "grid", gap: 6 }}>
-                <span style={{ fontSize: 12, color: "rgba(17,24,39,0.7)" }}>Liste Fiyatı</span>
+              <label className={ui.fieldLabel}>
+                Liste fiyatı
                 <input
+                  className={`${ui.input} ${styles.control}`}
                   value={listPrice}
                   onChange={(e) => setListPrice(formatTryInput(e.target.value))}
                   inputMode="numeric"
                   placeholder="(Opsiyonel)"
-                  disabled={formState.status === "saving"}
-                  style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
+                  disabled={formBusy}
                 />
               </label>
 
-              <label style={{ display: "grid", gap: 6 }}>
-                <span style={{ fontSize: 12, color: "rgba(17,24,39,0.7)" }}>Bayi Adı</span>
+              <label className={`${ui.fieldLabel} ${ui.formWide}`}>
+                Bayi
                 <select
+                  className={`${ui.select} ${styles.control}`}
                   value={dealerId}
                   onChange={(e) => setDealerId(e.target.value)}
-                  disabled={formState.status === "saving"}
-                  style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
+                  disabled={formBusy}
                 >
                   {dealersFiltered.map((d) => (
                     <option key={String(d.id)} value={String(d.id)}>
@@ -1194,190 +1605,161 @@ export default function Page() {
                 </select>
               </label>
 
-              <label style={{ display: "grid", gap: 6, gridColumn: "1 / -1" }}>
-                <span style={{ fontSize: 12, color: "rgba(17,24,39,0.7)" }}>Özel Not</span>
+              <label className={`${ui.fieldLabel} ${ui.formWide}`}>
+                Özel not
                 <textarea
+                  className={ui.textarea}
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  disabled={formState.status === "saving"}
+                  disabled={formBusy}
                   rows={3}
                   placeholder="(Opsiyonel)"
-                  style={{
-                    padding: "9px 11px",
-                    borderRadius: 10,
-                    border: "1px solid rgba(0,0,0,0.15)",
-                    font: "inherit",
-                    resize: "vertical",
-                  }}
                 />
               </label>
             </div>
 
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 14 }}>
+            <div className={styles.formFoot}>
               <button
+                className={`${ui.btn} ${ui.btnPrimary}`}
                 type="button"
                 onClick={() => void onSave()}
-                disabled={formState.status === "saving"}
-                style={{
-                  border: "1px solid rgba(0,0,0,0.15)",
-                  background: "#111827",
-                  color: "#fff",
-                  borderRadius: 10,
-                  padding: "9px 11px",
-                  cursor: formState.status === "saving" ? "not-allowed" : "pointer",
-                  font: "inherit",
-                }}
+                disabled={formBusy}
               >
-                Kaydet
+                {formBusy ? "Kaydediliyor…" : "Kaydet"}
               </button>
             </div>
-          </div>
+          </section>
         </div>
       ) : null}
 
       {historyOpen ? (
-        <div
-          onClick={() => {
-            setHistoryOpen(false);
-            setHistoryVehicle(null);
-            setHistoryState({ status: "idle" });
-          }}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.45)",
-            display: "grid",
-            placeItems: "center",
-            padding: 16,
-            zIndex: 70,
-          }}
-        >
-          <div
+        <div className={ui.backdrop} onClick={closeHistory}>
+          <section
+            className={ui.sheet}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="opportunity-history-title"
             onClick={(e) => e.stopPropagation()}
-            style={{
-              width: "min(860px, 100%)",
-              maxHeight: "min(85vh, 720px)",
-              overflow: "auto",
-              background: "white",
-              borderRadius: 14,
-              border: "1px solid rgba(0,0,0,0.12)",
-              boxShadow: "0 20px 60px rgba(0,0,0,0.35)",
-              padding: 14,
-            }}
           >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-              <strong>Fiyat Geçmişi</strong>
-              <button
-                type="button"
-                onClick={() => {
-                  setHistoryOpen(false);
-                  setHistoryVehicle(null);
-                  setHistoryState({ status: "idle" });
-                }}
-                style={{
-                  border: "1px solid rgba(0,0,0,0.15)",
-                  background: "white",
-                  borderRadius: 10,
-                  padding: "6px 10px",
-                  cursor: "pointer",
-                }}
-              >
+            <span className={ui.grabber} aria-hidden="true" />
+            <div className={ui.sheetHead}>
+              <div className={ui.titleBox}>
+                <h2 id="opportunity-history-title" className={ui.h2}>
+                  Fiyat geçmişi
+                </h2>
+                <span className={ui.sectionSub}>{historyVehicle ? historyVehicle.label : ""}</span>
+              </div>
+              <button type="button" className={ui.closeBtn} onClick={closeHistory}>
                 Kapat
               </button>
             </div>
 
-            <div style={{ marginTop: 8, color: "rgba(17,24,39,0.75)", fontSize: 13 }}>
-              {historyVehicle ? historyVehicle.label : ""}
-            </div>
-
-            {historyState.status === "loading" ? <p style={{ marginTop: 12 }}>Yükleniyor…</p> : null}
-            {historyState.status === "error" ? <p style={{ marginTop: 12, color: "#b91c1c" }}>{historyState.message}</p> : null}
+            {historyState.status === "loading" ? <p className={ui.note}>Yükleniyor…</p> : null}
+            {historyState.status === "error" ? (
+              <p className={ui.errorText} role="alert">
+                {historyState.message}
+              </p>
+            ) : null}
 
             {historyState.status === "success" ? (
-              <div style={{ marginTop: 12 }}>
-                <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", minWidth: 760, borderCollapse: "separate", borderSpacing: 0 }}>
-                    <thead>
-                      <tr>
-                        <th style={{ textAlign: "left", fontSize: 12, color: "rgba(17,24,39,0.7)", borderBottom: "1px solid rgba(0,0,0,0.08)", padding: "10px 12px" }}>Dönem</th>
-                        <th style={{ textAlign: "right", fontSize: 12, color: "rgba(17,24,39,0.7)", borderBottom: "1px solid rgba(0,0,0,0.08)", padding: "10px 12px" }}>Liste Fiyatı</th>
-                        <th style={{ textAlign: "right", fontSize: 12, color: "rgba(17,24,39,0.7)", borderBottom: "1px solid rgba(0,0,0,0.08)", padding: "10px 12px" }}>Bayi Fiyatı</th>
-                        <th style={{ textAlign: "right", fontSize: 12, color: "rgba(17,24,39,0.7)", borderBottom: "1px solid rgba(0,0,0,0.08)", padding: "10px 12px" }}>Özel Fiyat</th>
-                        <th style={{ textAlign: "right", fontSize: 12, color: "rgba(17,24,39,0.7)", borderBottom: "1px solid rgba(0,0,0,0.08)", padding: "10px 12px" }}>Avantaj</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {historyRows.length ? (
-                        historyRows.map((x) => {
-                          const pct = x.pctChangeVsPrev;
-                          const isUp = typeof pct === "number" ? pct > 0 : false;
-                          const isDown = typeof pct === "number" ? pct < 0 : false;
-                          const pctText =
-                            typeof pct === "number"
-                              ? new Intl.NumberFormat("tr-TR", {
-                                  style: "percent",
-                                  maximumFractionDigits: Math.abs(pct) >= 0.1 ? 1 : 2,
-                                }).format(pct)
-                              : "";
-
-                          return (
-                            <tr key={x.key}>
-                              <td style={{ padding: "10px 12px", borderBottom: "1px solid rgba(0,0,0,0.06)" }}>
-                                <div style={{ display: "grid", gap: 2 }}>
-                                  <div>{x.period}</div>
-                                  <div style={{ fontSize: 12, color: "rgba(17,24,39,0.55)", fontVariantNumeric: "tabular-nums" }}>
-                                    {formatIsoDateTr(x.dateKey)}
-                                  </div>
-                                </div>
-                              </td>
-                              <td style={{ padding: "10px 12px", borderBottom: "1px solid rgba(0,0,0,0.06)", textAlign: "right" }}>
-                                <div style={{ display: "grid", justifyItems: "end", gap: 6 }}>
-                                  <div>{formatTry(x.list_price)}</div>
-                                  {typeof pct === "number" ? (
-                                    <span
-                                      title="Bir önceki fiyata göre değişim"
-                                      style={{
-                                        display: "inline-flex",
-                                        alignItems: "center",
-                                        gap: 6,
-                                        fontSize: 12,
-                                        padding: "3px 8px",
-                                        borderRadius: 999,
-                                        border: `1px solid ${isUp ? "rgba(22,163,74,0.25)" : isDown ? "rgba(220,38,38,0.25)" : "rgba(0,0,0,0.12)"}`,
-                                        background: isUp ? "rgba(22,163,74,0.10)" : isDown ? "rgba(220,38,38,0.10)" : "rgba(0,0,0,0.04)",
-                                        color: isUp ? "#166534" : isDown ? "#991b1b" : "rgba(17,24,39,0.65)",
-                                        fontVariantNumeric: "tabular-nums",
-                                        whiteSpace: "nowrap",
-                                      }}
-                                    >
-                                      <span style={{ fontSize: 11 }}>{isUp ? "▲" : isDown ? "▼" : "•"}</span>
-                                      <span>{pctText}</span>
-                                      <span style={{ color: "rgba(17,24,39,0.55)" }}>{isUp ? "artış" : isDown ? "azalış" : "değişim yok"}</span>
-                                    </span>
-                                  ) : null}
-                                </div>
-                              </td>
-                              <td style={{ padding: "10px 12px", borderBottom: "1px solid rgba(0,0,0,0.06)", textAlign: "right" }}>{formatTry(x.dealer_price)}</td>
-                              <td style={{ padding: "10px 12px", borderBottom: "1px solid rgba(0,0,0,0.06)", textAlign: "right" }}>{formatTry(x.special_price)}</td>
-                              <td style={{ padding: "10px 12px", borderBottom: "1px solid rgba(0,0,0,0.06)", textAlign: "right" }}>{formatTry(x.advantage)}</td>
-                            </tr>
-                          );
-                        })
-                      ) : (
+              historyRows.length ? (
+                <>
+                  <div className={styles.histWrap}>
+                    <table className={ui.tableFluid}>
+                      <thead>
                         <tr>
-                          <td colSpan={5} style={{ padding: "12px", color: "#6b7280" }}>
-                            Bu araç için fiyat geçmişi bulunamadı.
-                          </td>
+                          <th scope="col">Dönem</th>
+                          <th scope="col" className={ui.right}>
+                            Liste fiyatı
+                          </th>
+                          <th scope="col">Değişim</th>
+                          <th scope="col" className={ui.right}>
+                            Bayi fiyatı
+                          </th>
+                          <th scope="col" className={ui.right}>
+                            Özel fiyat
+                          </th>
+                          <th scope="col" className={ui.right}>
+                            Avantaj
+                          </th>
                         </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                      </thead>
+                      <tbody>
+                        {historyRows.map((x, i) => (
+                          <tr key={x.key}>
+                            <td>
+                              <div className={ui.cellStack}>
+                                <span className={styles.period}>
+                                  {monthLabel(x.monthKey)}
+                                  {x.idxInMonth > 0 ? ` · ${x.idxInMonth}. zam` : ""}
+                                </span>
+                                <span className={`${ui.sub} ${ui.num}`}>{formatIsoDateTr(x.dateKey)}</span>
+                              </div>
+                            </td>
+                            <td className={`${ui.right} ${ui.num} ${ui.semibold}`}>{formatTry(x.list_price)}</td>
+                            <td className={ui.num}>
+                              <ChangeText delta={x.deltaVsPrev} pct={x.pctChangeVsPrev} isFirst={i === historyRows.length - 1} />
+                            </td>
+                            <td className={`${ui.right} ${ui.num} ${x.dealer_price != null ? "" : styles.muted}`}>{formatTry(x.dealer_price)}</td>
+                            <td className={`${ui.right} ${ui.num} ${x.special_price != null ? styles.special : styles.muted}`}>{formatTry(x.special_price)}</td>
+                            <td className={`${ui.right} ${ui.num} ${x.advantage != null ? styles.adv : styles.muted}`}>{formatTry(x.advantage)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className={`${ui.histList} ${styles.histMobile}`}>
+                    {historyRows.map((x, i) => (
+                      <div key={x.key} className={ui.histRow}>
+                        <div className={ui.cellStack}>
+                          <span className={styles.period}>
+                            {monthLabel(x.monthKey)}
+                            {x.idxInMonth > 0 ? ` · ${x.idxInMonth}. zam` : ""}
+                          </span>
+                          <span className={ui.sub}>{formatIsoDateTr(x.dateKey)}</span>
+                          {x.dealer_price != null || x.special_price != null ? (
+                            <span className={ui.sub}>
+                              Bayi {formatTry(x.dealer_price)} · Özel {formatTry(x.special_price)}
+                              {x.advantage != null ? ` · Avantaj ${formatTry(x.advantage)}` : ""}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className={ui.cellStackRight}>
+                          <span className={ui.strong}>{formatTry(x.list_price)}</span>
+                          <span className={ui.sub}>
+                            <ChangeText delta={x.deltaVsPrev} pct={x.pctChangeVsPrev} isFirst={i === historyRows.length - 1} />
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <p className={ui.note}>
+                    Liste fiyatları günlük kayıtlardan; bayi ve özel fiyat, o ay fırsat kaydı varsa görünür.
+                  </p>
+                </>
+              ) : (
+                <p className={ui.empty}>Bu araç için fiyat geçmişi bulunamadı.</p>
+              )
             ) : null}
-          </div>
+          </section>
         </div>
       ) : null}
     </main>
+  );
+}
+
+/** Bir önceki fiyata göre değişim: artış turuncu, azalış mavi (taslaktaki gibi). */
+function ChangeText({ delta, pct, isFirst }: { delta: number | null; pct: number | null; isFirst: boolean }) {
+  if (delta == null || pct == null) {
+    return <span className={styles.muted}>{isFirst ? "İlk kayıt" : EMPTY}</span>;
+  }
+  if (delta === 0) return <span className={styles.muted}>Değişim yok</span>;
+  const up = delta > 0;
+  return (
+    <span className={up ? styles.up : styles.down}>
+      {up ? "▲" : "▼"} {formatTry(Math.abs(delta))} {up ? "artış" : "azalış"}{" "}
+      <span className={styles.pct}>({formatPctChange(pct)})</span>
+    </span>
   );
 }

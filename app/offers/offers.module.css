@@ -1,0 +1,222 @@
+/*
+ * Teklifler listesi. Taslak: "Taslaklar ve teklifler (tek liste)".
+ * Genel parçalar panelUi.module.css'ten gelir; burada yalnızca listeye özgü olanlar var.
+ */
+
+.filterRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.chipCount {
+  margin-left: 8px;
+  font-size: 12.5px;
+  opacity: 0.8;
+}
+
+.searchBox {
+  flex: 0 1 300px;
+  margin-left: auto;
+}
+
+.offerNo {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--p-link);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.offerNo:hover {
+  text-decoration: underline;
+}
+
+.offerNo:focus-visible {
+  outline: 2px solid var(--p-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.offerTable {
+  min-width: 980px;
+}
+
+.offerTable td {
+  vertical-align: middle;
+}
+
+.vehCell {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Masaüstü tabloda araç adı sütunu dar ekranda ezilmesin. */
+.offerTable .vehCell {
+  min-width: 206px;
+}
+
+.vehCell > :first-child {
+  flex: none;
+}
+
+.vehLabel {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Müşteri adı tablo daralınca harf harf bölünmesin. */
+.offerTable .customerCell {
+  min-width: 132px;
+}
+
+/* Boşluksuz uzun firma adları sütunu genişletmesin. */
+.wrapAny {
+  overflow-wrap: anywhere;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.moreBadge {
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
+.rowActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.smallBtn {
+  height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.cardTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.card {
+  background: var(--p-surface);
+  border: 1px solid var(--p-border);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cardActions {
+  display: flex;
+  gap: 8px;
+}
+
+.cardActions > * {
+  flex: 1 1 0;
+}
+
+/* Teklif detayı penceresi: OfferDetail tam genişlikte, kendi içinde kayar. */
+.detailSheet {
+  width: min(1200px, 100%);
+  height: min(94vh, 1200px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--p-surface);
+  color: var(--p-text);
+  border: 1px solid var(--p-border);
+  border-radius: 16px;
+  box-shadow: var(--p-shadow);
+}
+
+.detailBar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--p-border);
+}
+
+.detailBarActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Dokunma hedefi en az 40px. */
+.detailBarActions > a,
+.detailBarActions > button {
+  align-self: center;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.detailBarActions > a {
+  padding: 0 6px;
+}
+
+.detailBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  background: var(--p-bg);
+}
+
+.formSheet {
+  width: min(920px, 100%);
+}
+
+.dealerRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px 180px auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.creditRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px 180px 180px;
+  gap: 10px;
+  align-items: center;
+}
+
+@container panel (max-width: 640px) {
+  .searchBox {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .detailSheet {
+    width: 100%;
+    height: 94vh;
+    border-radius: 20px 20px 0 0;
+    border-bottom: 0;
+  }
+
+  .dealerRow,
+  .creditRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.formActions {
+  justify-content: flex-end;
+}

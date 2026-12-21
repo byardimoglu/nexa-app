@@ -1,0 +1,311 @@
+/* Yönetim raporları. Taslak: "Yönetim raporları" panosu. Renkler panelUi jetonlarından (--p-*). */
+
+/* Koyu vurgulu ana gösterge (açık temada koyu, koyu temada açık zemin). */
+.kpiHero {
+  --hero-sub: #b8c4d6;
+  background: var(--p-chip-on-bg);
+  border-color: var(--p-chip-on-bg);
+  color: var(--p-chip-on-fg);
+}
+
+:global(:root[data-theme="dark"]) .kpiHero {
+  --hero-sub: #33415c;
+}
+
+.kpiHero .heroMuted {
+  color: var(--hero-sub);
+}
+
+.chartHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.titleStack {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.main {
+  flex: 999 1 460px;
+}
+
+.side {
+  flex: 1 1 320px;
+}
+
+/* Kenarsız tablo bölümü: başlık içeride, tablo kenardan kenara. */
+.flush {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.flushHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 18px 20px 12px;
+}
+
+.flushBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 0 20px 14px;
+}
+
+.scroll {
+  overflow-x: auto;
+  border-top: 1px solid var(--p-border);
+}
+
+.scrollTall {
+  max-height: 72vh;
+  overflow: auto;
+}
+
+.scrollTall thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.table {
+  min-width: 0;
+  font-size: 14px;
+}
+
+.table th:first-child,
+.table td:first-child {
+  padding-left: 20px;
+}
+
+.table th:last-child,
+.table td:last-child {
+  padding-right: 20px;
+}
+
+.wideTable {
+  min-width: 900px;
+}
+
+.table tbody th {
+  background: transparent;
+  color: var(--p-text);
+  font-size: 14px;
+  font-weight: 500;
+  border-bottom: 1px solid var(--p-border);
+  white-space: nowrap;
+}
+
+.table tbody tr:last-child th {
+  border-bottom: 0;
+}
+
+.zero {
+  color: var(--p-muted) !important;
+}
+
+.foot th,
+.foot td {
+  background: var(--p-head-bg);
+  border-top: 1px solid var(--p-border-strong);
+  border-bottom: 0;
+  color: var(--p-text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.totalLine {
+  font-size: 14px;
+  color: var(--p-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.totalLine strong {
+  color: var(--p-text);
+}
+
+.emptyPad {
+  padding: 0 20px 20px;
+}
+
+.searchBox {
+  flex: 1 1 280px;
+  max-width: 560px;
+}
+
+/* ---------- Onaylı teklifler ---------- */
+
+.vehList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.offerLink {
+  color: var(--p-link);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+.qty {
+  font-weight: 700;
+}
+
+.qtyOf {
+  margin-left: 2px;
+  font-weight: 500;
+  color: var(--p-muted);
+}
+
+.fee {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cards {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 14px 14px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--p-border);
+  border-radius: 12px;
+  background: var(--p-surface);
+}
+
+.cardTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.cardMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 12.5px;
+  color: var(--p-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.recordCell {
+  white-space: nowrap;
+}
+
+@container panel (max-width: 640px) {
+  .flushHead {
+    padding: 14px 14px 10px;
+  }
+
+  .flushBar {
+    padding: 0 14px 12px;
+  }
+
+  .searchBox {
+    max-width: none;
+  }
+
+  .table th:first-child,
+  .table td:first-child {
+    padding-left: 14px;
+  }
+
+  .table th:last-child,
+  .table td:last-child {
+    padding-right: 14px;
+  }
+
+  .table {
+    font-size: 13.5px;
+  }
+
+  .hideOnMobile {
+    display: none;
+  }
+
+  .cards {
+    display: flex;
+  }
+
+  .emptyPad {
+    padding: 0 14px 14px;
+  }
+}
+
+.realized {
+  color: var(--p-info-fg);
+  font-weight: 600;
+}
+
+.searchIcon {
+  flex: none;
+  color: var(--p-muted);
+}
+
+.vehCol {
+  min-width: 260px;
+}
+
+.custCol {
+  min-width: 160px;
+  max-width: 280px;
+}
+
+/* Dar sayfada göstergeler iki sütun; ana gösterge tam genişlik. */
+@container panel (max-width: 640px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .kpiGrid > * {
+    padding: 12px 14px;
+  }
+
+  .kpiGrid > .kpiHero {
+    grid-column: 1 / -1;
+  }
+
+  .kpiGrid .kpiNum {
+    font-size: 22px;
+  }
+
+  .table th,
+  .table td {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .table thead th {
+    white-space: normal;
+  }
+}

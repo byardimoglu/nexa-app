@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { isMissingApprovedVehiclesColumn } from "@/lib/offers/server";
 import { createSupabaseClient } from "@/lib/supabase/client";
 
 function clampInt(value: string | null, fallback: number, min: number, max: number) {
@@ -12,6 +13,22 @@ function ymKey(d: Date): string {
   const y = d.getFullYear();
   const m = d.getMonth() + 1;
   return `${y}-${String(m).padStart(2, "0")}`;
+}
+
+type ApprovedOfferRow = {
+  created_at?: unknown;
+  offer_date?: unknown;
+  approved_date?: unknown;
+  consultancy_total?: unknown;
+  vehicle_count?: unknown;
+  /** Araç bazlı kısmi onay; migration çalıştırılmadıysa gelmez. */
+  approved_vehicles?: unknown;
+  approved_consultancy_total?: unknown;
+  approved_vehicle_count?: unknown;
+};
+
+function numberOr(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
 function parseDateLike(value: unknown): Date | null {
@@ -36,12 +53,25 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const limit = clampInt(url.searchParams.get("limit"), 2000, 1, 20000);
 
-  const { data, error } = await supabase
-    .from("offers")
-    .select("id, created_at, offer_date, approved_date, status, consultancy_total")
-    .eq("status", "approved")
-    .order("created_at", { ascending: false })
-    .limit(limit);
+  const BASE_COLUMNS = "id, created_at, offer_date, approved_date, status, consultancy_total, vehicle_count";
+  const WITH_APPROVAL = `${BASE_COLUMNS}, approved_consultancy_total, approved_vehicle_count, approved_vehicles`;
+
+  async function selectApprovedOffers(columns: string) {
+    return supabase
+      .from("offers")
+      .select(columns)
+      .eq("status", "approved")
+      .order("created_at", { ascending: false })
+      .limit(limit);
+  }
+
+  let { data, error } = await selectApprovedOffers(WITH_APPROVAL);
+
+  // Kısmi onay migration'ı çalıştırılmadıysa rapor komple boş dönmesin;
+  // eski alanlarla, yani teklifin tamamı onaylanmış gibi hesaplar.
+  if (error && isMissingApprovedVehiclesColumn(error.message)) {
+    ({ data, error } = await selectApprovedOffers(BASE_COLUMNS));
+  }
 
   if (error) {
     return NextResponse.json(
@@ -50,31 +80,43 @@ export async function GET(req: Request) {
     );
   }
 
-  const rows = data ?? [];
+  const rows = (data ?? []) as unknown as ApprovedOfferRow[];
 
   const byMonth = new Map<
     string,
-    { year: number; month: number; offerCount: number; consultancyTotal: number }
+    { year: number; month: number; offerCount: number; consultancyTotal: number; vehicleCount: number }
   >();
 
   for (const r of rows) {
-    const approvedDate = (r as any).approved_date;
-    const offerDate = (r as any).offer_date;
-    const createdAt = (r as any).created_at;
     const d =
-      parseDateLike(offerDate) ??
-      parseDateLike(approvedDate) ??
-      parseDateLike(createdAt);
+      parseDateLike(r.offer_date) ??
+      parseDateLike(r.approved_date) ??
+      parseDateLike(r.created_at);
     if (!d || Number.isNaN(d.getTime())) continue;
 
     const key = ymKey(d);
     const year = d.getFullYear();
     const month = d.getMonth() + 1;
-    const consultancy = typeof (r as any).consultancy_total === "number" ? (r as any).consultancy_total : 0;
 
-    const prev = byMonth.get(key) ?? { year, month, offerCount: 0, consultancyTotal: 0 };
+    // Müşteri tekliftaki araçlardan yalnızca bir kısmını almış olabilir; gelire
+    // sadece alınan araçların danışmanlık ücreti girer. Seçim kaydedilmemişse
+    // (approved_vehicles null) teklifin tamamı alınmış sayılır.
+    const hasSelection = r.approved_vehicles !== null && r.approved_vehicles !== undefined;
+
+    const consultancy = hasSelection
+      ? numberOr(r.approved_consultancy_total, numberOr(r.consultancy_total, 0))
+      : numberOr(r.consultancy_total, 0);
+
+    const vehicles = hasSelection
+      ? numberOr(r.approved_vehicle_count, numberOr(r.vehicle_count, 0))
+      : numberOr(r.vehicle_count, 0);
+
+    const prev =
+      byMonth.get(key) ??
+      { year, month, offerCount: 0, consultancyTotal: 0, vehicleCount: 0 };
     prev.offerCount += 1;
     prev.consultancyTotal += consultancy;
+    prev.vehicleCount += vehicles;
     byMonth.set(key, prev);
   }
 
@@ -99,7 +141,7 @@ export async function GET(req: Request) {
       while (y < lastYear || (y === lastYear && m <= lastMonth)) {
         const key = `${y}-${String(m).padStart(2, "0")}`;
         if (!byMonth.has(key)) {
-          byMonth.set(key, { year: y, month: m, offerCount: 0, consultancyTotal: 0 });
+          byMonth.set(key, { year: y, month: m, offerCount: 0, consultancyTotal: 0, vehicleCount: 0 });
         }
 
         m += 1;

@@ -1,19 +1,94 @@
+/*
+ * Kirala mı, al mı? rapor sayfası. Sonuç parçaları ../_components/leaseBuyResult.module.css'te.
+ */
+
 .doc {
-  color: var(--foreground);
+  color: var(--p-text);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
 }
 
 .actions {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
   flex-wrap: wrap;
 }
 
-.noPrint {
-  display: initial;
+.back {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  color: var(--p-link);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.back:hover {
+  text-decoration: underline;
+}
+
+.back:focus-visible {
+  outline: 2px solid var(--p-primary);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.metaLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  font-size: 14px;
+  color: var(--p-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.metaLine strong {
+  color: var(--p-text);
+  font-weight: 600;
+}
+
+.state {
+  padding: 28px;
+}
+
+@container panel (max-width: 640px) {
+  .actions {
+    width: 100%;
+  }
+
+  .actions > * {
+    flex: 1;
+  }
 }
 
 @media print {
+  /* Koyu temada da kâğıda açık renklerle basılır. */
+  .page {
+    --p-bg: #ffffff !important;
+    --p-surface: #ffffff !important;
+    --p-hover: #eef2f8 !important;
+    --p-text: #0b1324 !important;
+    --p-text-2: #33415c !important;
+    --p-muted: #5b6b82 !important;
+    --p-border: #e3e8ef !important;
+    --p-border-strong: #c9d3e1 !important;
+    --p-info-bg: #dce5ff !important;
+    --p-info-fg: #14338f !important;
+    --p-warn-bg: #fff6f0 !important;
+    --p-warn-border: #f6c9a8 !important;
+    --p-warn-text: #5c2a0e !important;
+    --p-head-bg: #f6f8fb !important;
+    --lb-hl: #f1f5ff !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
   .doc {
     zoom: var(--nexa-print-scale, 1);
   }

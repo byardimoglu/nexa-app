@@ -1,0 +1,364 @@
+/* Türkiye satışları. Taslak: "Türkiye satışları" panosu. Renkler panelUi jetonlarından (--p-*). */
+
+.pickers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--p-muted);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 24px;
+}
+
+/* Koyu vurgulu ana gösterge (açık temada koyu, koyu temada açık zemin). */
+.kpiHero {
+  --hero-sub: #b8c4d6;
+  background: var(--p-chip-on-bg);
+  border-color: var(--p-chip-on-bg);
+  color: var(--p-chip-on-fg);
+}
+
+:global(:root[data-theme="dark"]) .kpiHero {
+  --hero-sub: #33415c;
+}
+
+.kpiHero .heroMuted {
+  color: var(--hero-sub);
+}
+
+.kpiWord {
+  font-family: var(--font-space-grotesk), system-ui, sans-serif;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.up {
+  color: var(--p-info-fg);
+}
+
+.down {
+  color: var(--p-warn-fg);
+}
+
+.chartHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.titleStack {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.chartWait {
+  min-height: 300px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: var(--p-bg);
+}
+
+/* ---------- Marka sıralaması ---------- */
+
+.flush {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.flushHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 18px 20px 12px;
+}
+
+.scroll {
+  overflow-x: auto;
+  border-top: 1px solid var(--p-border);
+}
+
+.table {
+  min-width: 860px;
+  font-size: 14px;
+}
+
+.table th:first-child,
+.table td:first-child {
+  padding-left: 20px;
+}
+
+.table th:last-child,
+.table td:last-child {
+  padding-right: 20px;
+}
+
+.rank {
+  width: 56px;
+  text-align: right !important;
+  color: var(--p-muted);
+  font-weight: 600;
+}
+
+.brand {
+  font-weight: 600;
+}
+
+.units {
+  font-weight: 700;
+}
+
+.change {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.move {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.moveSame {
+  font-size: 13px;
+  color: var(--p-muted);
+  white-space: nowrap;
+}
+
+.prevRank {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--p-muted);
+}
+
+.moreRow {
+  display: flex;
+  justify-content: center;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--p-border);
+}
+
+.cards {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--p-border);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--p-border);
+  border-radius: 12px;
+  background: var(--p-surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.cardTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.cardName {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 700;
+}
+
+.cardRank {
+  flex: none;
+  min-width: 22px;
+  color: var(--p-muted);
+  font-weight: 600;
+}
+
+.cardMeta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  font-size: 12.5px;
+  color: var(--p-text-2);
+}
+
+/* ---------- Büyüyenler / gerileyenler / ilk 5 ---------- */
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: stretch;
+}
+
+.third {
+  flex: 1 1 300px;
+}
+
+.mover {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--p-border);
+  font-variant-numeric: tabular-nums;
+}
+
+.moverName {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.moverName > :first-child {
+  font-weight: 700;
+}
+
+.moverChg {
+  flex: none;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.topList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.topRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.topLine {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.topLine > :first-child {
+  font-weight: 600;
+}
+
+.topLine > :last-child {
+  color: var(--p-text-2);
+  white-space: nowrap;
+}
+
+.track {
+  height: 10px;
+  display: flex;
+}
+
+.fill {
+  min-width: 3px;
+  height: 100%;
+  background: var(--p-primary);
+  border-radius: 0 4px 4px 0;
+}
+
+.source {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--p-muted);
+}
+
+@container panel (max-width: 640px) {
+  .pickers {
+    width: 100%;
+  }
+
+  .picker {
+    flex: 1 1 0;
+  }
+
+  .filters {
+    gap: 10px;
+  }
+
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .kpiGrid > * {
+    padding: 12px 14px;
+  }
+
+  .kpiGrid > .kpiHero {
+    grid-column: 1 / -1;
+  }
+
+  .kpiGrid .kpiNum {
+    font-size: 22px;
+  }
+
+  .kpiWord {
+    font-size: 19px;
+  }
+
+  .flushHead {
+    padding: 14px 14px 10px;
+  }
+
+  .scroll {
+    display: none;
+  }
+
+  .cards {
+    display: flex;
+  }
+
+  .moreRow {
+    padding: 0 14px 14px;
+    border-top: 0;
+  }
+
+  .moreRow > button {
+    width: 100%;
+  }
+
+  .chartWait {
+    min-height: 260px;
+  }
+}

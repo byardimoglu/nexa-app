@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { fetchHtml } from "@/lib/sifiraracal/fetch";
-import { parseBrandModelsPage } from "@/lib/sifiraracal/parse";
 import { parseBrandPriceListPage } from "@/lib/sifiraracal/priceList";
 import { normalizeKey, slugifyTr } from "@/lib/sifiraracal/text";
 
@@ -63,37 +62,100 @@ async function fetchAllVehicleIdsWithPriceDate(args: {
   return out;
 }
 
+/**
+ * Newest known price per vehicle for the given ids.
+ *
+ * Prefers the vehicle_prices_latest view (one row per vehicle). Reading the raw
+ * table instead means ordering ~77 history rows per vehicle and letting
+ * PostgREST cut the result at 1000 rows, which silently drops vehicles.
+ * See scripts/sql/vehicle_prices_latest.sql.
+ */
+async function selectLatestPricesFor(args: {
+  supabase: ReturnType<typeof createSupabaseClient>;
+  vehicleIds: string[];
+}): Promise<{ data: Array<Record<string, unknown>> | null; error: { message: string } | null }> {
+  const { supabase, vehicleIds } = args;
+
+  const viaView = await supabase
+    .from("vehicle_prices_latest")
+    .select("vehicle_id,list_price,price_date,created_at")
+    .in("vehicle_id", vehicleIds);
+
+  if (!viaView.error) return { data: viaView.data as Array<Record<string, unknown>>, error: null };
+
+  const msg = viaView.error.message || "";
+  const viewMissing =
+    viaView.error.code === "42P01" ||
+    viaView.error.code === "PGRST205" ||
+    /schema cache|does not exist/i.test(msg);
+
+  if (!viewMissing) return { data: null, error: viaView.error };
+
+  // Fallback while the view migration hasn't been run: one request per vehicle
+  // so the row cap can't truncate anyone out of the result.
+  const out: Array<Record<string, unknown>> = [];
+  for (const id of vehicleIds) {
+    const { data, error } = await supabase
+      .from("vehicle_prices")
+      .select("vehicle_id,list_price,price_date,created_at")
+      .eq("vehicle_id", id)
+      .order("price_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(1);
+
+    if (error) return { data: null, error };
+    if (data?.length) out.push(data[0] as Record<string, unknown>);
+  }
+
+  return { data: out, error: null };
+}
+
 function chunk<T>(items: T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
   return out;
 }
 
-async function upsertCarryForward(args: {
+type PriceRowToWrite = { vehicle_id: string; list_price: number; price_date: string; created_at: string };
+
+function isMissingSourceColumn(message: string): boolean {
+  return /column\s+"source"/i.test(message) && /does not exist/i.test(message);
+}
+
+/**
+ * Upserts price rows, marking where they came from.
+ *
+ * The marker is what tells "the scrape ran and produced this price" apart from "the
+ * scrape found nothing, so yesterday's price was repeated". Without it a broken parser
+ * looks exactly like an unchanged price list. It is written best-effort: some installs
+ * have no `source` column, and `sourceUnavailable` remembers that for the rest of the run
+ * so every row doesn't pay for the failed attempt.
+ */
+async function upsertPrices(args: {
   supabase: ReturnType<typeof createSupabaseClient>;
-  rows: Array<{ vehicle_id: string; list_price: number; price_date: string; created_at: string }>;
+  rows: PriceRowToWrite[];
+  source: "sifiraracal" | "carry_forward";
+  sourceUnavailable: { value: boolean };
 }): Promise<void> {
-  const { supabase, rows } = args;
+  const { supabase, rows, source, sourceUnavailable } = args;
   if (!rows.length) return;
 
-  // Prefer writing a `source` marker if the column exists. Some installs may not have it.
-  const withSource = rows.map((r) => ({ ...r, source: "carry_forward" }));
-  const res1 = await supabase.from("vehicle_prices").upsert(withSource, {
-    onConflict: "vehicle_id,price_date",
-  });
-
-  if (!res1.error) return;
-
-  const msg = res1.error.message || "";
-  if (/column\s+"source"/i.test(msg) && /does not exist/i.test(msg)) {
-    const res2 = await supabase.from("vehicle_prices").upsert(rows, {
+  if (!sourceUnavailable.value) {
+    const withSource = rows.map((r) => ({ ...r, source }));
+    const res = await supabase.from("vehicle_prices").upsert(withSource, {
       onConflict: "vehicle_id,price_date",
     });
-    if (res2.error) throw new Error(res2.error.message);
-    return;
+
+    if (!res.error) return;
+    if (!isMissingSourceColumn(res.error.message || "")) throw new Error(res.error.message);
+
+    sourceUnavailable.value = true;
   }
 
-  throw new Error(res1.error.message);
+  const res = await supabase.from("vehicle_prices").upsert(rows, {
+    onConflict: "vehicle_id,price_date",
+  });
+  if (res.error) throw new Error(res.error.message);
 }
 
 async function fetchAllVehicles(args: {
@@ -124,34 +186,13 @@ async function fetchAllVehicles(args: {
   return out;
 }
 
-function makeVehicleKeyStrict(v: VehicleRow) {
-  const brand = normalizeKey(getString(v, "brand"));
-  const model = normalizeKey(getString(v, "model"));
-  const year = String((v as Record<string, unknown>).model_year ?? "");
-  const pkg = normalizeKey(getString(v, "package_name"));
-  return [brand, model, year, pkg].join("|");
-}
-
+// The price list no longer publishes a model year, so brand/model/package is the whole
+// identity: a package's price applies to every model year we hold for it.
 function makeVehicleKeyLoose(v: VehicleRow) {
   const brand = normalizeKey(getString(v, "brand"));
   const model = normalizeKey(getString(v, "model"));
   const pkg = normalizeKey(getString(v, "package_name"));
   return [brand, model, pkg].join("|");
-}
-
-function makeEntryKeyStrict(args: {
-  brand: string;
-  model: string;
-  modelYear: number;
-  packageName: string;
-}) {
-  const { brand, model, modelYear, packageName } = args;
-  return [
-    normalizeKey(brand),
-    normalizeKey(model),
-    String(modelYear),
-    normalizeKey(packageName),
-  ].join("|");
 }
 
 function makeEntryKeyLoose(args: {
@@ -177,6 +218,25 @@ function requireSyncKey(req: Request): string | null {
 export async function POST(req: Request) {
   const startedAt = Date.now();
 
+  try {
+    return await runSync(req, startedAt);
+  } catch (e) {
+    // Without this the handler throws, Next answers with a non-JSON 500 and the
+    // UI can only say "Sync: geçersiz yanıt" -- the real cause never reaches the
+    // operator or the scheduled job's log.
+    return NextResponse.json(
+      {
+        ok: false,
+        error: e instanceof Error ? e.message : "Bilinmeyen sync hatası",
+        latencyMs: Date.now() - startedAt,
+      },
+      { status: 500 },
+    );
+  }
+}
+
+async function runSync(req: Request, startedAt: number) {
+
   const authError = requireSyncKey(req);
   if (authError) {
     return NextResponse.json(
@@ -198,13 +258,14 @@ export async function POST(req: Request) {
     return Math.max(0, Math.min(100_000, Math.trunc(n)));
   })();
   const nowIso = new Date().toISOString();
+  // Shared by every write in this run; see upsertPrices.
+  const sourceUnavailable = { value: false };
 
   const vehicles = await fetchAllVehicles({ supabase, pageSize: 1000, maxPages: 50 });
 
   const brands = new Map<string, { brandText: string; brandSlug: string }>();
 
-  // brandKey -> strictKey -> vehicleIds
-  const brandStrict = new Map<string, Map<string, string[]>>();
+  // brandKey -> looseKey -> vehicleIds
   const brandLoose = new Map<string, Map<string, string[]>>();
 
   for (const v of vehicles) {
@@ -221,17 +282,10 @@ export async function POST(req: Request) {
       if (slug) brands.set(brandKey, { brandText, brandSlug: slug });
     }
 
-    const strictKey = makeVehicleKeyStrict(v);
     const looseKey = makeVehicleKeyLoose(v);
 
-    const sMap = brandStrict.get(brandKey) ?? new Map<string, string[]>();
     const lMap = brandLoose.get(brandKey) ?? new Map<string, string[]>();
-    brandStrict.set(brandKey, sMap);
     brandLoose.set(brandKey, lMap);
-
-    const sPrev = sMap.get(strictKey);
-    if (sPrev) sPrev.push(vehicleId);
-    else sMap.set(strictKey, [vehicleId]);
 
     const lPrev = lMap.get(looseKey);
     if (lPrev) lPrev.push(vehicleId);
@@ -248,66 +302,23 @@ export async function POST(req: Request) {
   for (const [brandKey, info] of brands.entries()) {
     try {
       const priceListUrl = `https://www.sifiraracal.com/${info.brandSlug}-fiyat-listesi`;
-      const brandModelsUrl = `https://www.sifiraracal.com/${info.brandSlug}-modelleri`;
-
-      const [priceListHtml, brandModelsHtml] = await Promise.all([
-        fetchHtml(priceListUrl),
-        fetchHtml(brandModelsUrl),
-      ]);
+      const priceListHtml = await fetchHtml(priceListUrl);
 
       const entries = parseBrandPriceListPage(priceListHtml);
-      const models = parseBrandModelsPage(brandModelsHtml);
-      const modelByUrlPath = new Map<string, { model: string }>();
-      for (const m of models) {
-        modelByUrlPath.set(m.urlPath, { model: m.model });
-      }
 
-      const sMap = brandStrict.get(brandKey) ?? new Map<string, string[]>();
       const lMap = brandLoose.get(brandKey) ?? new Map<string, string[]>();
 
       let brandHadMatch = false;
+      // Keyed by vehicle id: two price list rows can land on the same vehicle, and
+      // Postgres rejects an upsert that touches one row twice in a single statement.
+      const brandRows = new Map<string, PriceRowToWrite>();
 
       for (const e of entries) {
-        const model = modelByUrlPath.get(e.modelBasePath)?.model ?? "";
+        const model = e.model;
         if (!model) continue;
 
-        if (typeof e.modelYear === "number") {
-          const key = makeEntryKeyStrict({
-            brand: info.brandText,
-            model,
-            modelYear: e.modelYear,
-            packageName: e.packageName,
-          });
-          const ids = sMap.get(key);
-          if (!ids?.length) {
-            unmatchedEntries += 1;
-            continue;
-          }
-
-          brandHadMatch = true;
-          matchedVehicles += ids.length;
-
-          if (!dryRun) {
-            for (const vehicleId of ids) {
-              const res = await supabase
-                .from("vehicle_prices")
-                .upsert(
-                  {
-                    vehicle_id: vehicleId,
-                    list_price: e.priceTry,
-                    price_date: priceDate,
-                    created_at: nowIso,
-                  },
-                  { onConflict: "vehicle_id,price_date" },
-                );
-              if (res.error) throw new Error(res.error.message);
-              writes += 1;
-            }
-          }
-          continue;
-        }
-
-        // No explicit year on entry: match by loose key and update all matching years.
+        // The entry carries no model year, so this updates every model year we hold
+        // for the package.
         const looseKey = makeEntryKeyLoose({
           brand: info.brandText,
           model,
@@ -323,23 +334,24 @@ export async function POST(req: Request) {
         brandHadMatch = true;
         matchedVehicles += ids.length;
 
-        if (!dryRun) {
-          for (const vehicleId of ids) {
-            const res = await supabase
-              .from("vehicle_prices")
-              .upsert(
-                {
-                  vehicle_id: vehicleId,
-                  list_price: e.priceTry,
-                  price_date: priceDate,
-                  created_at: nowIso,
-                },
-                { onConflict: "vehicle_id,price_date" },
-              );
-            if (res.error) throw new Error(res.error.message);
-            writes += 1;
-          }
+        for (const vehicleId of ids) {
+          brandRows.set(vehicleId, {
+            vehicle_id: vehicleId,
+            list_price: e.priceTry,
+            price_date: priceDate,
+            created_at: nowIso,
+          });
         }
+      }
+
+      if (!dryRun && brandRows.size) {
+        await upsertPrices({
+          supabase,
+          rows: [...brandRows.values()],
+          source: "sifiraracal",
+          sourceUnavailable,
+        });
+        writes += brandRows.size;
       }
 
       if (brandHadMatch) brandsTouched += 1;
@@ -364,7 +376,9 @@ export async function POST(req: Request) {
     const pricedIds = await fetchAllVehicleIdsWithPriceDate({
       supabase,
       priceDate,
-      pageSize: 10_000,
+      // PostgREST caps a response at 1000 rows; a larger page size makes the
+      // first short page look like the end of the list.
+      pageSize: 1000,
       maxPages: 200,
     });
 
@@ -382,12 +396,7 @@ export async function POST(req: Request) {
       // Fetch latest known price per vehicle, then write it for `priceDate`.
       // Chunk to avoid huge `in(...)` lists.
       for (const group of chunk(missingIds, 500)) {
-        const { data: rows, error } = await supabase
-          .from("vehicle_prices")
-          .select("vehicle_id,list_price,price_date,created_at")
-          .in("vehicle_id", group)
-          .order("price_date", { ascending: false })
-          .order("created_at", { ascending: false });
+        const { data: rows, error } = await selectLatestPricesFor({ supabase, vehicleIds: group });
 
         if (error) throw new Error(error.message);
 
@@ -422,7 +431,7 @@ export async function POST(req: Request) {
           });
         }
 
-        await upsertCarryForward({ supabase, rows: toWrite });
+        await upsertPrices({ supabase, rows: toWrite, source: "carry_forward", sourceUnavailable });
         carryForwarded += toWrite.length;
       }
     }
@@ -435,27 +444,50 @@ export async function POST(req: Request) {
   // User reported incorrect images and requested we stop updating images.
   const imageSummary: unknown = { ok: false, disabled: true };
 
+  const summary = {
+    vehiclesTotal: vehicles.length,
+    brandsTotal: brands.size,
+    brandsTouched,
+    matchedVehicles,
+    writes,
+    unmatchedEntries,
+    carryForwardMissing,
+    carryForwardMax,
+    missingAfterSync,
+    missingBeforeCarryForward,
+    missingAfterCarryForward,
+    carryForwarded,
+    carryForwardSkippedNoHistory,
+    brandErrors,
+    imageSummary,
+  };
+
+  // A scrape that matches nothing is how this broke before: sifiraracal.com changed its
+  // markup, the parser quietly returned zero rows, carry-forward repeated yesterday's
+  // prices onto every vehicle, and the run still reported success -- so the price list
+  // sat frozen for months with nobody alerted. Matching nothing at all is never a real
+  // outcome while we hold vehicles for brands the site lists, so say so loudly.
+  if (!dryRun && vehicles.length > 0 && brands.size > 0 && matchedVehicles === 0) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          `Fiyat listesinden hiçbir araç eşleşmedi (${brands.size} marka tarandı). ` +
+          "sifiraracal.com sayfa yapısı değişmiş olabilir; lib/sifiraracal/priceList.ts güncellenmeli.",
+        dryRun,
+        priceDate,
+        summary,
+        latencyMs: Date.now() - startedAt,
+      },
+      { status: 502 },
+    );
+  }
+
   return NextResponse.json({
     ok: true,
     dryRun,
     priceDate,
-    summary: {
-      vehiclesTotal: vehicles.length,
-      brandsTotal: brands.size,
-      brandsTouched,
-      matchedVehicles,
-      writes,
-      unmatchedEntries,
-      carryForwardMissing,
-      carryForwardMax,
-      missingAfterSync,
-      missingBeforeCarryForward,
-      missingAfterCarryForward,
-      carryForwarded,
-      carryForwardSkippedNoHistory,
-      brandErrors,
-      imageSummary,
-    },
+    summary,
     latencyMs: Date.now() - startedAt,
   });
 }

@@ -1,12 +1,12 @@
-import Image from "next/image";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import LoginForm from "./LoginForm";
+import PlakasizLogo from "../_components/PlakasizLogo";
 
 export default async function Page(props: {
-  searchParams?: Record<string, string | string[] | undefined>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const sp = props.searchParams ?? {};
+  const sp = (await props.searchParams) ?? {};
   const next = typeof sp.next === "string" ? sp.next : "/dashboard";
   const hasError = sp.error === "1";
 
@@ -36,46 +36,27 @@ export default async function Page(props: {
         padding: 16,
       }}
     >
-      <div style={{ width: "min(520px, 100%)", display: "grid", gap: 14 }}>
-        <div style={{ display: "grid", placeItems: "center" }}>
-          <Image
-            src="/nexa-berk-yardimoglu-logo.svg"
-            alt="Nexa"
-            width={900}
-            height={320}
-            priority
-            style={{ width: "min(520px, 96%)", height: "auto", objectFit: "contain" }}
-          />
+      <div style={{ width: "min(420px, 100%)", display: "grid", gap: 20 }}>
+        <div style={{ display: "grid", justifyItems: "center", gap: 10 }}>
+          <PlakasizLogo size={34} />
+          <span style={{ color: "var(--muted)", fontSize: 14 }}>Sıfır araç alım ve filo danışmanlığı paneli</span>
         </div>
 
-        <div style={{ display: "grid", gap: 8, marginBottom: 12 }}>
-          <div style={{ fontWeight: 700, fontSize: 18, letterSpacing: "-0.01em" }}>Giriş</div>
-          <div style={{ color: "var(--muted)", fontSize: 13.5 }}>
-            Devam etmek için kullanıcı adı ve şifrenizi girin.
+        <div className="pl-login-card" style={{ display: "grid", gap: 16 }}>
+          <div style={{ display: "grid", gap: 4 }}>
+            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>Giriş</h1>
+            <p style={{ margin: 0, color: "var(--muted)", fontSize: 14 }}>
+              Devam etmek için kullanıcı adınızı ve şifrenizi girin.
+            </p>
           </div>
-        </div>
 
-        {hasError ? (
-          <div
-            style={{
-              color: "#b91c1c",
-              fontSize: 13,
-              marginTop: -6,
-              marginBottom: 6,
-              border: "1px solid color-mix(in srgb, #b91c1c 25%, transparent)",
-              background: "color-mix(in srgb, #b91c1c 8%, transparent)",
-              borderRadius: 10,
-              padding: "8px 10px",
-            }}
-          >
-            Kullanıcı adı veya şifre hatalı.
-          </div>
-        ) : null}
+          {hasError ? (
+            <div className="nexa-alert is-error" role="alert" style={{ display: "flex" }}>
+              Kullanıcı adı veya şifre hatalı.
+            </div>
+          ) : null}
 
-        <LoginForm nextUrl={next} />
-
-        <div style={{ marginTop: 10, color: "var(--muted)", fontSize: 12 }}>
-          Not: Kullanıcı adı/şifre bilgileri kodda tutulmaz; sunucu env üzerinden doğrulanır.
+          <LoginForm nextUrl={next} />
         </div>
       </div>
     </main>

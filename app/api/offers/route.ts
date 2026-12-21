@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 
-import { calcOffer } from "@/lib/offers/calc";
+import { groupQuoteRows, sumGroupTotals } from "@/lib/offers/groups";
+import {
+  isMissingRowVehicleColumn,
+  normalizeDealerQuoteRows,
+  recomputeOfferAggregates,
+  rowVehicleMigrationMessage,
+  type DealerQuoteInput,
+} from "@/lib/offers/server";
 import { createSupabaseClient } from "@/lib/supabase/client";
 
 function clampInt(value: string | null, fallback: number, min: number, max: number) {
@@ -13,6 +20,12 @@ function getString(row: unknown, key: string): string | null {
   if (!row || typeof row !== "object") return null;
   const value = (row as Record<string, unknown>)[key];
   return typeof value === "string" && value ? value : null;
+}
+
+function getNumber(row: unknown, key: string): number | null {
+  if (!row || typeof row !== "object") return null;
+  const value = (row as Record<string, unknown>)[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function padLeft(value: number, width: number): string {
@@ -71,12 +84,14 @@ function isSchemaMissingColumnError(message: string): boolean {
     m.includes('Could not find the "credit_price" column') ||
     m.includes("Could not find the 'credit_amount' column") ||
     m.includes("Could not find the 'credit_term_months' column") ||
-    m.includes("Could not find the 'credit_interest_rate' column")
+    m.includes("Could not find the 'credit_interest_rate' column") ||
+    m.includes("Could not find the 'note' column") ||
+    m.includes('Could not find the "note" column')
   );
 }
 
 function creditColumnsMigrationMessage(): string {
-  return "Veritabanı güncellemesi gerekli: offer_dealer_prices tablosuna cash_price/credit_price/credit_amount/credit_term_months/credit_interest_rate kolonlarını ekleyin. Supabase SQL Editor'da scripts/sql/offer_dealer_prices_credit_fields.sql çalıştırın ve 30-60sn sonra tekrar deneyin.";
+  return "Veritabanı güncellemesi gerekli: offer_dealer_prices tablosuna cash_price/credit_price/credit_amount/credit_term_months/credit_interest_rate/note kolonlarını ekleyin. Supabase SQL Editor'da scripts/sql/offer_dealer_prices_credit_fields.sql ve scripts/sql/offer_dealer_prices_note.sql çalıştırın, sonra 30-60sn bekleyip tekrar deneyin.";
 }
 
 export async function GET(req: Request) {
@@ -105,6 +120,35 @@ export async function GET(req: Request) {
 
   const offers = offersRes.data ?? [];
 
+  const offerIds = offers.map((o) => getString(o, "id")).filter((v): v is string => Boolean(v));
+
+  // An offer can cover several vehicles, one per dealer row.
+  let priceRows: Array<Record<string, unknown>> = [];
+  if (offerIds.length) {
+    const priceRowsRes = await supabase
+      .from("offer_dealer_prices")
+      .select("offer_id,vehicle_id,vehicle_count")
+      .in("offer_id", offerIds);
+
+    if (priceRowsRes.error) {
+      return NextResponse.json(
+        { ok: false, error: priceRowsRes.error.message, latencyMs: Date.now() - startedAt },
+        { status: 500 },
+      );
+    }
+    priceRows = (priceRowsRes.data ?? []) as Array<Record<string, unknown>>;
+  }
+
+  const rowVehicleIdsByOfferId = new Map<string, Set<string>>();
+  for (const row of priceRows) {
+    const offerId = getString(row, "offer_id");
+    const rowVehicleId = getString(row, "vehicle_id");
+    if (!offerId || !rowVehicleId) continue;
+    const set = rowVehicleIdsByOfferId.get(offerId) ?? new Set<string>();
+    set.add(rowVehicleId);
+    rowVehicleIdsByOfferId.set(offerId, set);
+  }
+
   const customerIds = Array.from(
     new Set(
       offers
@@ -115,8 +159,17 @@ export async function GET(req: Request) {
 
   const vehicleIds = Array.from(
     new Set(
+      [
+        ...offers.map((o) => getString(o, "vehicle_id")),
+        ...priceRows.map((r) => getString(r, "vehicle_id")),
+      ].filter((v): v is string => Boolean(v)),
+    ),
+  );
+
+  const sourceResearchIds = Array.from(
+    new Set(
       offers
-        .map((o) => getString(o, "vehicle_id"))
+        .map((o) => getString(o, "source_research_id"))
         .filter((v): v is string => Boolean(v)),
     ),
   );
@@ -153,6 +206,25 @@ export async function GET(req: Request) {
     vehicles = vehiclesRes.data ?? [];
   }
 
+  let researches: unknown[] = [];
+  if (sourceResearchIds.length) {
+    const researchesRes = await supabase
+      .from("price_researches")
+      .select("id,model_year")
+      .in("id", sourceResearchIds);
+    if (researchesRes.error) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: researchesRes.error.message,
+          latencyMs: Date.now() - startedAt,
+        },
+        { status: 500 },
+      );
+    }
+    researches = researchesRes.data ?? [];
+  }
+
   const customersById = new Map<string, unknown>();
   for (const c of customers) {
     const id = getString(c, "id");
@@ -165,13 +237,35 @@ export async function GET(req: Request) {
     if (id) vehiclesById.set(id, v);
   }
 
+  const researchModelYearById = new Map<string, number>();
+  for (const r of researches) {
+    const id = getString(r, "id");
+    const my = getNumber(r, "model_year");
+    if (id && typeof my === "number") researchModelYearById.set(id, Math.trunc(my));
+  }
+
   const enriched = offers.map((o) => {
     const customerId = getString(o, "customer_id");
     const vehicleId = getString(o, "vehicle_id");
+    const sourceResearchId = getString(o, "source_research_id");
+    const vehicle = vehicleId ? vehiclesById.get(vehicleId) ?? null : null;
+
+    const model_year =
+      (sourceResearchId ? researchModelYearById.get(sourceResearchId) : undefined) ??
+      getNumber(vehicle, "model_year") ??
+      null;
+
+    const rowVehicleIds = Array.from(rowVehicleIdsByOfferId.get(getString(o, "id") ?? "") ?? []);
+
     return {
       ...o,
       customer: customerId ? customersById.get(customerId) ?? null : null,
-      vehicle: vehicleId ? vehiclesById.get(vehicleId) ?? null : null,
+      vehicle,
+      model_year,
+      vehicles: rowVehicleIds
+        .map((vid) => vehiclesById.get(vid) ?? null)
+        .filter((v) => v !== null),
+      vehicle_variety: rowVehicleIds.length,
     };
   });
 
@@ -183,25 +277,28 @@ export async function GET(req: Request) {
   });
 }
 
-type CreateOfferDealerPrice = {
-  dealer_id: string;
-  dealer_price?: number | null;
-  cash_price?: number | null;
-  credit_price?: number | null;
-  credit_amount?: number | null;
-  credit_term_months?: number | null;
-  credit_interest_rate?: number | null;
-  is_selected?: boolean;
-};
-
 type CreateOfferBody = {
   customer_id?: string;
+  /** Fallback vehicle for rows that do not name one themselves. */
   vehicle_id?: string;
   vehicle_count?: number;
   reference_price?: number | string | null;
-  dealerPrices?: CreateOfferDealerPrice[];
+  dealerPrices?: DealerQuoteInput[];
 };
 
+function errorMessage(message: string): string {
+  if (isMissingRowVehicleColumn(message)) return rowVehicleMigrationMessage();
+  if (isSchemaMissingColumnError(message)) return creditColumnsMigrationMessage();
+  return message;
+}
+
+/**
+ * Creates an offer straight from the Teklifler screen.
+ *
+ * Dealer rows carry their own vehicle, count and reference price, so a single
+ * offer can hold several brands/models; the header keeps a summary of the
+ * primary (cheapest) one.
+ */
 export async function POST(req: Request) {
   const startedAt = Date.now();
   const supabase = createSupabaseClient();
@@ -215,11 +312,12 @@ export async function POST(req: Request) {
   }
 
   const customer_id = typeof body.customer_id === "string" ? body.customer_id.trim() : "";
-  const vehicle_id = typeof body.vehicle_id === "string" ? body.vehicle_id.trim() : "";
-  const vehicle_count =
+  const headerVehicleId = typeof body.vehicle_id === "string" ? body.vehicle_id.trim() : "";
+  const headerVehicleCount =
     typeof body.vehicle_count === "number" && Number.isFinite(body.vehicle_count)
-      ? Math.trunc(body.vehicle_count)
-      : NaN;
+      ? Math.max(1, Math.trunc(body.vehicle_count))
+      : 1;
+  const headerReference = toNumber(body.reference_price) ?? null;
 
   if (!customer_id) {
     return NextResponse.json(
@@ -228,57 +326,41 @@ export async function POST(req: Request) {
     );
   }
 
-  if (!vehicle_id) {
+  const normalized = normalizeDealerQuoteRows(
+    (Array.isArray(body.dealerPrices) ? body.dealerPrices : []).map((item) => ({
+      ...item,
+      vehicle_id:
+        typeof item?.vehicle_id === "string" && item.vehicle_id.trim()
+          ? item.vehicle_id
+          : headerVehicleId,
+      vehicle_count: item?.vehicle_count ?? headerVehicleCount,
+      reference_price: item?.reference_price ?? headerReference,
+    })),
+  );
+
+  if ("error" in normalized) {
+    return NextResponse.json(
+      { ok: false, error: normalized.error, latencyMs: Date.now() - startedAt },
+      { status: 400 },
+    );
+  }
+
+  const groups = groupQuoteRows(
+    normalized.rows as unknown as Array<Record<string, unknown>>,
+    headerVehicleId,
+  );
+  const totals = sumGroupTotals(groups);
+  const primary = groups[0];
+
+  const offerVehicleId = primary?.vehicleId || headerVehicleId;
+  if (!offerVehicleId) {
     return NextResponse.json(
       { ok: false, error: "Araç zorunludur", latencyMs: Date.now() - startedAt },
       { status: 400 },
     );
   }
 
-  if (!Number.isFinite(vehicle_count) || vehicle_count <= 0) {
-    return NextResponse.json(
-      { ok: false, error: "Araç adedi 1+ olmalı", latencyMs: Date.now() - startedAt },
-      { status: 400 },
-    );
-  }
-
-  const dealerPrices = Array.isArray(body.dealerPrices) ? body.dealerPrices : [];
-  const normalizedDealerPrices = dealerPrices
-    .filter((p): p is CreateOfferDealerPrice => Boolean(p) && typeof p.dealer_id === "string")
-    .map((p) => ({
-      dealer_id: p.dealer_id.trim(),
-      cash_price: toNumber(p.cash_price) ?? null,
-      credit_price: toNumber(p.credit_price) ?? null,
-      credit_amount: toNumber(p.credit_amount) ?? null,
-      credit_term_months:
-        typeof toNumber(p.credit_term_months) === "number"
-          ? Math.trunc(toNumber(p.credit_term_months) as number)
-          : null,
-      credit_interest_rate: toNumber(p.credit_interest_rate) ?? null,
-      dealer_price:
-        toNumber(p.dealer_price) ??
-        (toNumber(p.cash_price) ?? null) ??
-        (toNumber(p.credit_price) ?? null),
-      is_selected: Boolean(p.is_selected),
-    }))
-    .filter((p) => Boolean(p.dealer_id));
-
-  // Deduplicate by dealer_id
-  const uniqByDealer = new Map<string, typeof normalizedDealerPrices[number]>();
-  for (const p of normalizedDealerPrices) {
-    if (!uniqByDealer.has(p.dealer_id)) uniqByDealer.set(p.dealer_id, p);
-  }
-
-  const uniqDealerPrices = Array.from(uniqByDealer.values());
-
-  const customerPrice = toNumber(body.reference_price) ?? null;
-  const calc = calcOffer({
-    vehicleCount: vehicle_count,
-    customerPrice,
-    dealerPrices: uniqDealerPrices.map((p) => p.dealer_price),
-  });
-
-  if (typeof calc.referencePrice !== "number") {
+  if (typeof totals.minDealerPrice !== "number" && headerReference === null) {
     return NextResponse.json(
       {
         ok: false,
@@ -292,18 +374,18 @@ export async function POST(req: Request) {
   const insertOfferPayload: Record<string, unknown> = {
     offer_no: await nextOfferNo(supabase),
     customer_id,
-    vehicle_id,
-    vehicle_count,
+    vehicle_id: offerVehicleId,
+    vehicle_count: totals.totalVehicleCount || headerVehicleCount,
     status: "draft",
-    customer_price: customerPrice,
-    reference_price: calc.referencePrice,
-    min_dealer_price: calc.minDealerPrice ?? calc.referencePrice,
-    max_dealer_price: calc.maxDealerPrice ?? calc.referencePrice,
-    vehicle_advantage: calc.vehicleAdvantage ?? 0,
-    total_advantage: calc.totalAdvantage ?? 0,
-    consultancy_per_vehicle: calc.consultancyPerVehicle ?? 0,
-    consultancy_total: calc.consultancyTotal ?? 0,
-    net_total_advantage: calc.netTotalAdvantage ?? 0,
+    customer_price: primary?.referencePrice ?? headerReference,
+    reference_price: totals.referencePrice ?? null,
+    min_dealer_price: totals.minDealerPrice ?? null,
+    max_dealer_price: totals.maxDealerPrice ?? null,
+    vehicle_advantage: totals.vehicleAdvantage ?? 0,
+    total_advantage: totals.totalAdvantage ?? 0,
+    consultancy_per_vehicle: totals.consultancyPerVehicle ?? 0,
+    consultancy_total: totals.consultancyTotal ?? 0,
+    net_total_advantage: totals.netTotalAdvantage ?? 0,
   };
 
   const offerInsertRes = await supabase
@@ -314,7 +396,7 @@ export async function POST(req: Request) {
 
   if (offerInsertRes.error) {
     return NextResponse.json(
-      { ok: false, error: offerInsertRes.error.message, latencyMs: Date.now() - startedAt },
+      { ok: false, error: errorMessage(offerInsertRes.error.message), latencyMs: Date.now() - startedAt },
       { status: 500 },
     );
   }
@@ -328,53 +410,34 @@ export async function POST(req: Request) {
     );
   }
 
-  if (uniqDealerPrices.length > 0) {
-    const insertPricesPayload = uniqDealerPrices.map((p) => ({
-      offer_id: offerId,
-      dealer_id: p.dealer_id,
-      dealer_price: p.dealer_price,
-      cash_price: p.cash_price,
-      credit_price: p.credit_price,
-      credit_amount: p.credit_amount,
-      credit_term_months: p.credit_term_months,
-      credit_interest_rate: p.credit_interest_rate,
-      is_selected: p.is_selected,
-    }));
+  if (normalized.rows.length > 0) {
+    const pricesInsertRes = await supabase
+      .from("offer_dealer_prices")
+      .insert(normalized.rows.map((row) => ({ ...row, offer_id: offerId })));
 
-    const pricesInsertRes = await supabase.from("offer_dealer_prices").insert(insertPricesPayload);
     if (pricesInsertRes.error) {
-      if (isSchemaMissingColumnError(pricesInsertRes.error.message)) {
-        await supabase.from("offers").delete().eq("id", offerId);
-        return NextResponse.json(
-          { ok: false, error: creditColumnsMigrationMessage(), latencyMs: Date.now() - startedAt },
-          { status: 500 },
-        );
-      }
-
+      await supabase.from("offer_dealer_prices").delete().eq("offer_id", offerId);
       await supabase.from("offers").delete().eq("id", offerId);
+
       return NextResponse.json(
-        { ok: false, error: pricesInsertRes.error.message, latencyMs: Date.now() - startedAt },
+        { ok: false, error: errorMessage(pricesInsertRes.error.message), latencyMs: Date.now() - startedAt },
         { status: 500 },
       );
     }
   }
 
-  const pricesRes = await supabase
-    .from("offer_dealer_prices")
-    .select("*")
-    .eq("offer_id", offerId);
-
-  if (pricesRes.error) {
+  const recomputed = await recomputeOfferAggregates(supabase, offerId);
+  if (!recomputed.ok) {
     return NextResponse.json(
-      { ok: false, error: pricesRes.error.message, latencyMs: Date.now() - startedAt },
-      { status: 500 },
+      { ok: false, error: errorMessage(recomputed.error), latencyMs: Date.now() - startedAt },
+      { status: recomputed.status },
     );
   }
 
   return NextResponse.json({
     ok: true,
-    offer,
-    offerDealerPrices: pricesRes.data ?? [],
+    offer: recomputed.data.offer,
+    offerDealerPrices: recomputed.data.offerDealerPrices,
     latencyMs: Date.now() - startedAt,
   });
 }

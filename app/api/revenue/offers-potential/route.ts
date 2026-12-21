@@ -38,7 +38,7 @@ export async function GET(req: Request) {
 
   const { data, error } = await supabase
     .from("offers")
-    .select("id, created_at, offer_date, approved_date, status, consultancy_total")
+    .select("id, created_at, offer_date, approved_date, status, consultancy_total, vehicle_count")
     .eq("status", "sent")
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -54,7 +54,7 @@ export async function GET(req: Request) {
 
   const byMonth = new Map<
     string,
-    { year: number; month: number; offerCount: number; consultancyTotal: number }
+    { year: number; month: number; offerCount: number; consultancyTotal: number; vehicleCount: number }
   >();
 
   for (const r of rows) {
@@ -71,10 +71,14 @@ export async function GET(req: Request) {
     const year = d.getFullYear();
     const month = d.getMonth() + 1;
     const consultancy = typeof (r as any).consultancy_total === "number" ? (r as any).consultancy_total : 0;
+    const vehicles = typeof (r as any).vehicle_count === "number" ? (r as any).vehicle_count : 0;
 
-    const prev = byMonth.get(key) ?? { year, month, offerCount: 0, consultancyTotal: 0 };
+    const prev =
+      byMonth.get(key) ??
+      { year, month, offerCount: 0, consultancyTotal: 0, vehicleCount: 0 };
     prev.offerCount += 1;
     prev.consultancyTotal += consultancy;
+    prev.vehicleCount += vehicles;
     byMonth.set(key, prev);
   }
 
@@ -99,7 +103,7 @@ export async function GET(req: Request) {
       while (y < lastYear || (y === lastYear && m <= lastMonth)) {
         const key = `${y}-${String(m).padStart(2, "0")}`;
         if (!byMonth.has(key)) {
-          byMonth.set(key, { year: y, month: m, offerCount: 0, consultancyTotal: 0 });
+          byMonth.set(key, { year: y, month: m, offerCount: 0, consultancyTotal: 0, vehicleCount: 0 });
         }
 
         m += 1;

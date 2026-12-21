@@ -1,0 +1,658 @@
+/*
+ * DealerQuoteRows (bayi fiyatı satırları) ve VehicleQuoteGroups (marka/model bazında sıralama).
+ * Taslak: "Taslak: birden fazla araç ve bayi fiyatları".
+ *
+ * Bu iki bileşen panel sayfalarında (panelUi .page içinde, --p-* jetonları var) ve
+ * gerekirse dışında da kullanılabilir; bu yüzden renkler önce --p-*, yoksa genel
+ * jetonlardan (globals.css) okunur. Mobil düzen panelUi'nin "panel" kabına bakar.
+ */
+
+.root {
+  --q-surface: var(--p-surface, var(--surface, #ffffff));
+  --q-bg: var(--p-bg, var(--background, #f6f8fb));
+  --q-head: var(--p-head-bg, var(--surface-2, #f6f8fb));
+  --q-hover: var(--p-hover, var(--surface-2, #eef2f8));
+  --q-text: var(--p-text, var(--foreground, #0b1324));
+  --q-text-2: var(--p-text-2, var(--text-2, #33415c));
+  --q-muted: var(--p-muted, var(--muted, #5b6b82));
+  --q-border: var(--p-border, var(--border, #e3e8ef));
+  --q-border-strong: var(--p-border-strong, var(--border-strong, #c9d3e1));
+  --q-primary: var(--p-primary, var(--primary, #1d47c9));
+  --q-link: var(--p-link, var(--primary, #1d47c9));
+  --q-info-bg: var(--p-info-bg, #dce5ff);
+  --q-info-fg: var(--p-info-fg, #14338f);
+  --q-best-bg: #f1f5ff;
+  --q-warn-bg: var(--p-warn-bg, var(--warn-bg, #fff6f0));
+  --q-warn-border: var(--p-warn-border, var(--warn-border, #f6c9a8));
+  --q-warn-fg: var(--p-warn-fg, var(--warn-ink, #9a3412));
+  --q-danger-ink: var(--danger-ink, #b42318);
+  --q-danger-border: var(--danger-border, #f5c2c0);
+  --q-danger-bg: var(--danger-bg, #fdecec);
+
+  color: var(--q-text);
+  font-size: 14px;
+  line-height: 1.4;
+  min-width: 0;
+}
+
+:global(:root[data-theme="dark"]) .root {
+  --q-best-bg: rgba(77, 116, 240, 0.14);
+  --q-info-bg: var(--p-info-bg, rgba(77, 116, 240, 0.2));
+  --q-info-fg: var(--p-info-fg, #b7c8ff);
+}
+
+.root *,
+.root *::before,
+.root *::after {
+  box-sizing: border-box;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Ortak düğmeler ---------- */
+
+.smallBtn,
+.removeBtn {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--q-border-strong);
+  background: var(--q-surface);
+  color: var(--q-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.smallBtn:hover:not(:disabled) {
+  background: var(--q-hover);
+}
+
+.removeBtn {
+  color: var(--q-danger-ink);
+  border-color: var(--q-danger-border);
+}
+
+.removeBtn:hover:not(:disabled) {
+  background: var(--q-danger-bg);
+}
+
+.smallBtn:disabled,
+.removeBtn:disabled,
+.addBtn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.smallBtn:focus-visible,
+.removeBtn:focus-visible,
+.addBtn:focus-visible,
+.toggle:focus-visible,
+.input:focus-visible,
+.select:focus-visible {
+  outline: 2px solid var(--q-primary);
+  outline-offset: 2px;
+}
+
+/* ---------- DealerQuoteRows ---------- */
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rowCard {
+  border: 1px solid var(--q-border);
+  border-radius: 12px;
+  background: var(--q-surface);
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rowHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.rowTitle {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.kicker {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--q-muted);
+}
+
+.rowVehicle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 15px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rowVehicleEmpty {
+  color: var(--q-muted);
+  font-weight: 600;
+}
+
+.rowDealer {
+  font-size: 13px;
+  color: var(--q-text-2);
+  overflow-wrap: anywhere;
+}
+
+.part {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.partLabel {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--q-text-2);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr));
+  gap: 10px 12px;
+}
+
+.wide {
+  grid-column: span 2;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--q-muted);
+}
+
+.input,
+.select {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 11px;
+  border: 1px solid var(--q-border-strong);
+  border-radius: 10px;
+  background: var(--q-surface);
+  color: var(--q-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.select {
+  padding: 0 8px;
+}
+
+.input:disabled,
+.select:disabled {
+  background: var(--q-bg);
+  color: var(--q-muted);
+  opacity: 1;
+}
+
+.input::placeholder {
+  color: var(--q-muted);
+  opacity: 0.8;
+}
+
+.withLogo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.withLogo > .select {
+  flex: 1;
+}
+
+.addBtn {
+  width: 100%;
+  height: 44px;
+  border: 1.5px dashed var(--q-border-strong);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--q-link);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.addBtn:hover:not(:disabled) {
+  border-color: var(--q-primary);
+  background: var(--q-hover);
+}
+
+/* ---------- VehicleQuoteGroups ---------- */
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.groupsBar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.barNote {
+  font-size: 13px;
+  color: var(--q-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.empty {
+  padding: 22px 16px;
+  border: 1.5px dashed var(--q-border-strong);
+  border-radius: 12px;
+  text-align: center;
+  color: var(--q-muted);
+  font-size: 14px;
+}
+
+.vGroup {
+  border: 1px solid var(--q-border);
+  border-radius: 12px;
+  background: var(--q-surface);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 12px 14px;
+  border: 0;
+  background: var(--q-surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.toggle:hover {
+  background: var(--q-hover);
+}
+
+.chevron {
+  flex: none;
+  margin-top: 4px;
+  color: var(--q-muted);
+  transition: transform 120ms ease;
+}
+
+.chevronOpen {
+  transform: rotate(90deg);
+}
+
+.toggleBody {
+  flex: 1;
+  min-width: 0;
+}
+
+.vHead {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.vHeadMain {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vTitleBox {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.vTitle {
+  font-weight: 700;
+  font-size: 15.5px;
+  overflow-wrap: anywhere;
+}
+
+.vSub {
+  font-size: 13px;
+  color: var(--q-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.vBest {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 13px;
+  color: var(--q-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.vBest strong {
+  color: var(--q-text);
+}
+
+.advPill {
+  display: inline-flex;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: var(--q-best-bg);
+  color: var(--q-info-fg);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.advPill strong {
+  color: inherit;
+}
+
+.noAdv {
+  color: var(--q-muted);
+  font-weight: 600;
+}
+
+.tableWrap {
+  border-top: 1px solid var(--q-border);
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13.5px;
+}
+
+.table th {
+  padding: 10px;
+  background: var(--q-head);
+  color: var(--q-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--q-border);
+}
+
+.table td {
+  padding: 11px 10px;
+  border-bottom: 1px solid var(--q-border);
+  vertical-align: middle;
+}
+
+.table th:first-child,
+.table td:first-child {
+  padding-left: 14px;
+}
+
+.table th:last-child,
+.table td:last-child {
+  padding-right: 14px;
+}
+
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.right {
+  text-align: right !important;
+}
+
+.bestRow td {
+  background: var(--q-best-bg);
+}
+
+.dealerCell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-weight: 600;
+}
+
+.bestPill {
+  display: inline-flex;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--q-primary);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.bestPrice {
+  font-weight: 700;
+  color: var(--q-info-fg);
+}
+
+.muted {
+  color: var(--q-muted);
+}
+
+.text2 {
+  color: var(--q-text-2);
+}
+
+.noteCell {
+  color: var(--q-text-2);
+  overflow-wrap: anywhere;
+}
+
+/* Mobil: bayi fiyatları liste olarak. */
+.mList {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--q-border);
+  flex-direction: column;
+}
+
+.mItem {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--q-border);
+}
+
+.mItem:first-child {
+  border-top: 0;
+}
+
+.mBest {
+  background: var(--q-best-bg);
+}
+
+.mItemTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-weight: 600;
+}
+
+.mRank {
+  flex: none;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 99px;
+  background: var(--q-head);
+  border: 1px solid var(--q-border);
+  color: var(--q-text-2);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mPrices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mPrices > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.mLabel {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--q-muted);
+}
+
+.mSub {
+  font-size: 12.5px;
+  color: var(--q-text-2);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Marka / model karşılaştırması */
+
+.compare {
+  border: 1px solid var(--q-border);
+  border-radius: 12px;
+  background: var(--q-surface);
+  overflow: hidden;
+}
+
+.compareHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 12px 14px;
+  background: var(--q-best-bg);
+}
+
+.compareTitle {
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.compareSub {
+  font-size: 13px;
+  color: var(--q-text-2);
+}
+
+.kind {
+  border-top: 1px solid var(--q-border);
+}
+
+.kindToggle {
+  padding: 10px 14px;
+  font-size: 13.5px;
+}
+
+.kindTitle {
+  font-weight: 700;
+  margin-right: 8px;
+}
+
+.kindLead {
+  color: var(--q-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.compareTable {
+  min-width: 900px;
+  table-layout: fixed;
+}
+
+.compareNote {
+  margin: 0;
+  padding: 10px 14px;
+  border-top: 1px solid var(--q-border);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--q-muted);
+}
+
+/* ---------- Mobil (panel genişliği 640 px ve altı) ---------- */
+
+@container panel (max-width: 640px) {
+  .rowCard {
+    padding: 12px;
+  }
+
+  .input,
+  .select {
+    /* 16 px'in altında iPhone, odaklanınca sayfayı yakınlaştırır. */
+    font-size: 16px;
+    height: 44px;
+  }
+
+  .smallBtn,
+  .removeBtn {
+    height: 40px;
+  }
+
+  .tableWrap.hideOnMobile {
+    display: none;
+  }
+
+  .mList {
+    display: flex;
+  }
+}

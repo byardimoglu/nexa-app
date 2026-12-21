@@ -1,12 +1,23 @@
 import { NextResponse } from "next/server";
 
-import { calcOffer } from "@/lib/offers/calc";
+import {
+  approvedVehiclesMigrationMessage,
+  fetchRowVehicles,
+  isMissingApprovedVehiclesColumn,
+  recomputeOfferAggregates,
+} from "@/lib/offers/server";
 import { createSupabaseClient } from "@/lib/supabase/client";
 
 function getString(row: unknown, key: string): string | null {
   if (!row || typeof row !== "object") return null;
   const value = (row as Record<string, unknown>)[key];
   return typeof value === "string" && value ? value : null;
+}
+
+function getNumber(row: unknown, key: string): number | null {
+  if (!row || typeof row !== "object") return null;
+  const value = (row as Record<string, unknown>)[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 export async function GET(
@@ -33,8 +44,9 @@ export async function GET(
 
   const customerId = getString(offerRes.data, "customer_id");
   const vehicleId = getString(offerRes.data, "vehicle_id");
+  const sourceResearchId = getString(offerRes.data, "source_research_id");
 
-  const [customerRes, vehicleRes] = await Promise.all([
+  const [customerRes, vehicleRes, researchRes] = await Promise.all([
     customerId
       ? supabase.from("customers").select("*").eq("id", customerId).maybeSingle()
       : Promise.resolve({ data: null, error: null } as {
@@ -43,6 +55,12 @@ export async function GET(
         }),
     vehicleId
       ? supabase.from("vehicles").select("*").eq("id", vehicleId).maybeSingle()
+      : Promise.resolve({ data: null, error: null } as {
+          data: unknown | null;
+          error: { message: string } | null;
+        }),
+    sourceResearchId
+      ? supabase.from("price_researches").select("id,model_year").eq("id", sourceResearchId).maybeSingle()
       : Promise.resolve({ data: null, error: null } as {
           data: unknown | null;
           error: { message: string } | null;
@@ -63,6 +81,16 @@ export async function GET(
     );
   }
 
+  if (researchRes.error) {
+    return NextResponse.json(
+      { ok: false, error: researchRes.error.message, latencyMs: Date.now() - startedAt },
+      { status: 500 },
+    );
+  }
+
+  const model_year = getNumber(researchRes.data, "model_year") ?? getNumber(vehicleRes.data, "model_year") ?? null;
+  const offer = { ...offerRes.data, model_year };
+
   const pricesRes = await supabase
     .from("offer_dealer_prices")
     .select("*")
@@ -76,9 +104,49 @@ export async function GET(
     );
   }
 
+  let offerDealerPrices = pricesRes.data ?? [];
+
+  const shouldHydrateNotesFromResearch =
+    Boolean(sourceResearchId) &&
+    offerDealerPrices.some((priceRow) => !getString(priceRow, "note"));
+
+  if (shouldHydrateNotesFromResearch && sourceResearchId) {
+    const researchQuotesRes = await supabase
+      .from("price_research_dealer_quotes")
+      .select("dealer_id,vehicle_id,note")
+      .eq("research_id", sourceResearchId);
+
+    if (researchQuotesRes.error) {
+      return NextResponse.json(
+        { ok: false, error: researchQuotesRes.error.message, latencyMs: Date.now() - startedAt },
+        { status: 500 },
+      );
+    }
+
+    // One dealer can appear once per vehicle, so the note is keyed by both.
+    const researchNoteByRow = new Map<string, string>();
+    for (const row of researchQuotesRes.data ?? []) {
+      const dealerId = getString(row, "dealer_id");
+      const note = getString(row, "note");
+      if (dealerId && note) {
+        researchNoteByRow.set(`${dealerId}|${getString(row, "vehicle_id") ?? ""}`, note);
+      }
+    }
+
+    offerDealerPrices = offerDealerPrices.map((priceRow) => {
+      if (getString(priceRow, "note")) return priceRow;
+      const dealerId = getString(priceRow, "dealer_id");
+      if (!dealerId) return priceRow;
+      const vehicleKey = getString(priceRow, "vehicle_id") ?? "";
+      const hydratedNote =
+        researchNoteByRow.get(`${dealerId}|${vehicleKey}`) ?? researchNoteByRow.get(`${dealerId}|`);
+      return hydratedNote ? { ...priceRow, note: hydratedNote } : priceRow;
+    });
+  }
+
   const dealerIds = Array.from(
     new Set(
-      (pricesRes.data ?? [])
+      offerDealerPrices
         .map((p) => getString(p, "dealer_id"))
         .filter((v): v is string => Boolean(v)),
     ),
@@ -96,12 +164,26 @@ export async function GET(
     dealers = dealersRes.data ?? [];
   }
 
+  // Rows carry their own vehicle: one offer can cover several brands/models.
+  const rowVehiclesRes = await fetchRowVehicles(
+    supabase,
+    offerDealerPrices as Array<Record<string, unknown>>,
+    vehicleId ?? "",
+  );
+  if (!rowVehiclesRes.ok) {
+    return NextResponse.json(
+      { ok: false, error: rowVehiclesRes.error, latencyMs: Date.now() - startedAt },
+      { status: 500 },
+    );
+  }
+
   return NextResponse.json({
     ok: true,
-    offer: offerRes.data,
+    offer,
     customer: customerRes.data ?? null,
     vehicle: vehicleRes.data ?? null,
-    offerDealerPrices: pricesRes.data ?? [],
+    offerDealerPrices,
+    vehicles: rowVehiclesRes.vehicles,
     dealers,
     latencyMs: Date.now() - startedAt,
   });
@@ -294,6 +376,40 @@ export async function PATCH(
     }
   }
 
+  // Araç bazlı kısmi onay: müşterinin gerçekten aldığı araçlar ve adetleri.
+  // null gönderilmesi "ayrım yok, teklifin tamamı alındı" demektir; boş dizi
+  // hiçbir aracın alınmadığını söyler.
+  if (Object.prototype.hasOwnProperty.call(body, "approved_vehicles")) {
+    const raw = (body as any).approved_vehicles;
+
+    if (raw === null) {
+      updatePayload.approved_vehicles = null;
+    } else if (Array.isArray(raw)) {
+      const seen = new Set<string>();
+      const normalized: Array<{ vehicle_id: string; count: number }> = [];
+
+      for (const entry of raw) {
+        if (!entry || typeof entry !== "object") continue;
+        const record = entry as Record<string, unknown>;
+        const vehicleId = typeof record.vehicle_id === "string" ? record.vehicle_id.trim() : "";
+        if (!vehicleId || seen.has(vehicleId)) continue;
+
+        const count = toNumber(record.count);
+        if (typeof count !== "number" || count <= 0) continue;
+
+        seen.add(vehicleId);
+        normalized.push({ vehicle_id: vehicleId, count: Math.trunc(count) });
+      }
+
+      updatePayload.approved_vehicles = normalized;
+    } else {
+      return NextResponse.json(
+        { ok: false, error: "Onaylanan araç listesi geçersiz", latencyMs: Date.now() - startedAt },
+        { status: 400 },
+      );
+    }
+  }
+
   const consultancyOverride = toNumber((body as any).consultancy_total_override);
   if (typeof consultancyOverride === "number") {
     updatePayload.consultancy_total_override = Math.max(0, Math.round(consultancyOverride));
@@ -333,6 +449,12 @@ export async function PATCH(
           { status: 500 },
         );
       }
+      if (isMissingApprovedVehiclesColumn(updateRes.error.message)) {
+        return NextResponse.json(
+          { ok: false, error: approvedVehiclesMigrationMessage(), latencyMs: Date.now() - startedAt },
+          { status: 500 },
+        );
+      }
       return NextResponse.json(
         { ok: false, error: updateRes.error.message, latencyMs: Date.now() - startedAt },
         { status: 500 },
@@ -340,73 +462,20 @@ export async function PATCH(
     }
   }
 
-  const offerRes = await supabase.from("offers").select("*").eq("id", id).maybeSingle();
-  if (offerRes.error) {
+  // Advantage and consultancy are computed per vehicle and summed, so the
+  // rows — not the header — are the source of truth.
+  const recomputed = await recomputeOfferAggregates(supabase, id);
+  if (!recomputed.ok) {
     return NextResponse.json(
-      { ok: false, error: offerRes.error.message, latencyMs: Date.now() - startedAt },
-      { status: 500 },
-    );
-  }
-  if (!offerRes.data) {
-    return NextResponse.json(
-      { ok: false, error: "Offer not found", latencyMs: Date.now() - startedAt },
-      { status: 404 },
-    );
-  }
-
-  const pricesRes = await supabase
-    .from("offer_dealer_prices")
-    .select("*")
-    .eq("offer_id", id);
-
-  if (pricesRes.error) {
-    return NextResponse.json(
-      { ok: false, error: pricesRes.error.message, latencyMs: Date.now() - startedAt },
-      { status: 500 },
-    );
-  }
-
-  const calc = calcOffer({
-    vehicleCount:
-      typeof offerRes.data.vehicle_count === "number" ? offerRes.data.vehicle_count : null,
-    customerPrice:
-      typeof offerRes.data.customer_price === "number" ? offerRes.data.customer_price : null,
-    dealerPrices: (pricesRes.data ?? []).map((r) => (r as any).dealer_price),
-    consultancyTotalOverride:
-      typeof (offerRes.data as any).consultancy_total_override === "number"
-        ? (offerRes.data as any).consultancy_total_override
-        : null,
-  });
-
-  const computedPayload: Record<string, unknown> = {
-    reference_price: calc.referencePrice ?? null,
-    min_dealer_price: calc.minDealerPrice ?? null,
-    max_dealer_price: calc.maxDealerPrice ?? null,
-    vehicle_advantage: calc.vehicleAdvantage ?? null,
-    total_advantage: calc.totalAdvantage ?? null,
-    consultancy_per_vehicle: calc.consultancyPerVehicle ?? null,
-    consultancy_total: calc.consultancyTotal ?? null,
-    net_total_advantage: calc.netTotalAdvantage ?? null,
-  };
-
-  const computedUpdateRes = await supabase
-    .from("offers")
-    .update(computedPayload)
-    .eq("id", id)
-    .select("*")
-    .maybeSingle();
-
-  if (computedUpdateRes.error) {
-    return NextResponse.json(
-      { ok: false, error: computedUpdateRes.error.message, latencyMs: Date.now() - startedAt },
-      { status: 500 },
+      { ok: false, error: recomputed.error, latencyMs: Date.now() - startedAt },
+      { status: recomputed.status },
     );
   }
 
   return NextResponse.json({
     ok: true,
-    offer: computedUpdateRes.data ?? offerRes.data,
-    offerDealerPrices: pricesRes.data ?? [],
+    offer: recomputed.data.offer,
+    offerDealerPrices: recomputed.data.offerDealerPrices,
     latencyMs: Date.now() - startedAt,
   });
 }

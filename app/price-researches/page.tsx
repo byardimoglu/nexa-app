@@ -1,11 +1,33 @@
 "use client";
 
+import BrandLogo from "../_components/BrandLogo";
+import CustomerPicker from "../_components/CustomerPicker";
+import DealerQuoteRows, {
+  dealerRowDraftToApi,
+  isBlankDealerRowDraft,
+  makeDealerRowDraft,
+  type DealerRowDraft,
+} from "../_components/DealerQuoteRows";
+import VehicleQuoteGroups from "../_components/VehicleQuoteGroups";
+import ui from "@/app/_components/panelUi.module.css";
+
+import s from "./drafts.module.css";
+import {
+  customerKindLabel,
+  researchStatusClass,
+  researchStatusKey,
+  researchStatusLabel,
+  type ResearchStatusKey,
+} from "./researchStatus";
+
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { brandKey, normalizeForCompare } from "@/lib/text/normalize";
-import { inferVehicleBrandKey, isGazelleVehicle } from "@/lib/vehicles/inferBrand";
+import { NO_ADVANTAGE_SHORT, formatTry, hasAdvantage } from "@/lib/format/try";
+import { groupQuoteRows, sumGroupTotals } from "@/lib/offers/groups";
+import { normalizeForCompare } from "@/lib/text/normalize";
+import { getBrandLogoSrc } from "@/lib/vehicles/brandLogos";
 
 type ApiOk<T> = { ok: true } & T;
 
@@ -27,15 +49,6 @@ type VehicleRow = { id: string; brand?: string | null } & Record<string, unknown
 
 type DealerRow = { id: string; brand?: string | null; dealer_name?: string | null; city?: string | null } & Record<string, unknown>;
 
-type DealerPriceDraft = {
-  dealer_id: string;
-  cash_price: string;
-  credit_price: string;
-  credit_amount: string;
-  credit_term_months: string;
-  credit_interest_rate: string;
-};
-
 function formatDate(value: unknown): string {
   if (typeof value !== "string" || !value) return "-";
   const d = new Date(value);
@@ -49,49 +62,40 @@ function getString(row: unknown, key: string): string {
   return typeof v === "string" ? v : "";
 }
 
-function clampInt(value: string, fallback: number, min: number, max: number): number {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.max(min, Math.min(max, Math.trunc(n)));
+function getScalarString(row: unknown, key: string): string {
+  if (!row || typeof row !== "object") return "";
+  const v = (row as Record<string, unknown>)[key];
+  if (typeof v === "string") return v;
+  if (typeof v === "number" && Number.isFinite(v)) return String(v);
+  return "";
 }
 
-function digitsOnly(value: string): string {
-  return value.replace(/\D+/g, "");
+function getNumber(row: unknown, key: string): number | null {
+  if (!row || typeof row !== "object") return null;
+  const v = (row as Record<string, unknown>)[key];
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 
-function formatTryCurrencyInput(value: string): string {
-  const digits = digitsOnly(value);
-  if (!digits) return "";
-  const n = Number(digits);
-  if (!Number.isFinite(n)) return "";
-  return `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(n)}₺`;
+function errorOf(json: unknown, status: number): string {
+  const e = getString(json, "error");
+  return e || `HTTP ${status}`;
 }
 
-function formatPercentInput(value: string): string {
-  const digits = digitsOnly(value);
-  if (!digits) return "";
-  const n = Number(digits);
-  if (!Number.isFinite(n)) return "";
-  const clamped = Math.max(0, Math.min(100, Math.trunc(n)));
-  return `%${clamped}`;
-}
+function vehicleModelYear(v: VehicleRow): string {
+  const modelYear = getScalarString(v, "model_year");
+  if (modelYear) return modelYear;
 
-function customerOptionLabel(c: CustomerRow): string {
-  const id = String(c.id ?? "");
-  const name =
-    getString(c, "customer_name") ||
-    getString(c, "company_name") ||
-    `${getString(c, "first_name")} ${getString(c, "last_name")}`.trim() ||
-    getString(c, "name") ||
-    getString(c, "title");
-  return name ? name : id;
+  const registrationYear = getScalarString(v, "registration_year");
+  if (registrationYear) return registrationYear;
+
+  const year = getScalarString(v, "year");
+  return year;
 }
 
 function vehicleOptionLabel(v: VehicleRow): string {
   const id = String(v.id ?? "");
   const parts = [getString(v, "brand"), getString(v, "model"), getString(v, "package_name"), getString(v, "engine_power")].filter(Boolean);
-  if (parts.length) return parts.join(" ");
-  return id;
+  return parts.length ? parts.join(" ") : id;
 }
 
 function dealerOptionLabel(d: DealerRow): string {
@@ -115,6 +119,7 @@ function customerLabel(customer: unknown, fallbackId: string): string {
   return fallbackId || "-";
 }
 
+// No model year here: the research's own year is shown on its own line.
 function vehicleLabel(vehicle: unknown, fallbackId: string): string {
   if (vehicle && typeof vehicle === "object") {
     const v = vehicle as Record<string, unknown>;
@@ -124,16 +129,127 @@ function vehicleLabel(vehicle: unknown, fallbackId: string): string {
   return fallbackId || "-";
 }
 
-function statusLabel(status: unknown): string {
-  const s = typeof status === "string" ? status : "";
-  if (s === "draft") return "Taslak";
-  if (s === "in_progress") return "Devam";
-  if (s === "completed") return "Tamamlandı";
-  if (s === "converted") return "Teklife Çevrildi";
-  return s || "-";
+function normalizeSearch(value: string) {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-const CUSTOMER_RETURN_QUERY_KEY = "nexa_customer_return_q";
+type StatusFilter = "all" | ResearchStatusKey;
+
+const STATUS_FILTERS: Array<[StatusFilter, string]> = [
+  ["all", "Tümü"],
+  ["draft", "Taslak"],
+  ["in_progress", "Devam ediyor"],
+  ["completed", "Tamamlandı"],
+  ["converted", "Teklife çevrildi"],
+  ["other", "Diğer"],
+];
+
+/** One list row, prepared once from the API record. */
+type ListItem = {
+  id: string;
+  no: string;
+  date: string;
+  customer: string;
+  customerSub: string;
+  vehicle: string;
+  brand: string;
+  vehicleVariety: number;
+  extraVehicles: number;
+  modelYear: string;
+  count: string;
+  advText: string;
+  advSub: string;
+  rawStatus: unknown;
+  statusKey: ResearchStatusKey;
+  statusText: string;
+  next: string;
+  converted: boolean;
+  haystack: string;
+};
+
+function toListItem(r: ResearchRow, index: number): ListItem {
+  const id = getString(r, "id");
+  const customerIdValue = getString(r, "customer_id");
+  const vehicleIdValue = getString(r, "vehicle_id");
+  const quotes = Array.isArray(r.quotes) ? (r.quotes as Array<Record<string, unknown>>) : [];
+
+  const customer = customerLabel(r.customer, customerIdValue);
+  // A research can cover several brands/models; the header names the primary one.
+  const headerVehicle = r.vehicle && typeof r.vehicle === "object" ? (r.vehicle as VehicleRow) : null;
+  const fallbackVehicle = quotes.find((q) => q.vehicle && typeof q.vehicle === "object")?.vehicle as VehicleRow | undefined;
+  const vehicleObj = headerVehicle ?? fallbackVehicle ?? null;
+  const vehicle = vehicleLabel(vehicleObj, vehicleIdValue);
+  const vehicleVariety = getNumber(r, "vehicle_variety") ?? 0;
+  const explicitYear = getNumber(r, "model_year");
+  const modelYear = explicitYear !== null ? String(explicitYear) : vehicleObj ? vehicleModelYear(vehicleObj) : "";
+
+  // Same grouping and math the draft screen uses, over the quotes the list already returns.
+  const groups = groupQuoteRows(quotes, vehicleIdValue);
+  const totals = sumGroupTotals(groups);
+  const priced = groups.some((g) => g.minPrice !== undefined);
+  const unpriced = groups.filter((g) => g.minPrice === undefined).length;
+
+  const statusKey = researchStatusKey(r.status);
+  const statusText = researchStatusLabel(r.status);
+  const date = formatDate(r.created_at);
+  const vehicleCount = getNumber(r, "vehicle_count");
+  const researchNo = getString(r, "research_no") || (id ? `AR-${id.slice(0, 8).toUpperCase()}` : "-");
+
+  let next: string;
+  if (statusKey === "converted") next = "Teklif oluşturuldu";
+  else if (!groups.length) next = "Araç ve bayi fiyatı eklenmeli";
+  else if (unpriced) next = groups.length === 1 ? "Bayi fiyatı bekleniyor" : `${unpriced} araç için bayi fiyatı bekleniyor`;
+  else next = "Teklife çevrilebilir";
+
+  const advText = !priced ? "—" : hasAdvantage(totals.totalAdvantage) ? formatTry(totals.totalAdvantage) : NO_ADVANTAGE_SHORT;
+  const advSub = !priced ? "fiyat yok" : hasAdvantage(totals.totalAdvantage) ? "tahmini avantaj" : "";
+
+  return {
+    id: id || String(index),
+    no: researchNo,
+    date,
+    customer,
+    customerSub: customerKindLabel(r.customer),
+    vehicle,
+    brand: vehicle.split(" ")[0] ?? "",
+    vehicleVariety,
+    extraVehicles: Math.max(0, vehicleVariety - 1),
+    modelYear,
+    count: vehicleCount !== null ? String(vehicleCount) : groups.length ? String(totals.totalVehicleCount) : "-",
+    advText,
+    advSub,
+    rawStatus: r.status,
+    statusKey,
+    statusText,
+    next,
+    converted: statusKey === "converted",
+    // Year is searched on its own so typing 2026 still finds the row.
+    haystack: normalizeSearch([id, researchNo, customer, vehicle, modelYear, statusText, date].filter(Boolean).join(" ")),
+  };
+}
+
+function SearchIcon() {
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className={s.chipIcon}>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M12.5 12.5L16 16" />
+    </svg>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+    </svg>
+  );
+}
 
 export default function Page() {
   const router = useRouter();
@@ -153,8 +269,7 @@ export default function Page() {
   >({ status: "idle" });
 
   const [search, setSearch] = useState("");
-  const toolbarRef = useRef<HTMLDivElement | null>(null);
-  const [toolbarHeight, setToolbarHeight] = useState(0);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 
   const [vehicles, setVehicles] = useState<VehicleRow[]>([]);
   const [dealers, setDealers] = useState<DealerRow[]>([]);
@@ -162,30 +277,9 @@ export default function Page() {
   const [customerId, setCustomerId] = useState("");
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerRow | null>(null);
   const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
-  const [customerQuery, setCustomerQuery] = useState("");
-  const [customerQueryDebounced, setCustomerQueryDebounced] = useState("");
-  const [customerResults, setCustomerResults] = useState<CustomerRow[]>([]);
-  const [customerSearchState, setCustomerSearchState] = useState<
-    | { status: "idle" }
-    | { status: "loading" }
-    | { status: "error"; message: string }
-    | { status: "success" }
-  >({ status: "idle" });
-  const customerQueryRef = useRef<HTMLInputElement | null>(null);
-  const [vehicleBrand, setVehicleBrand] = useState("");
-  const [vehicleId, setVehicleId] = useState("");
-  const [vehicleCount, setVehicleCount] = useState("1");
-  const [referencePrice, setReferencePrice] = useState("");
-  const [dealerDrafts, setDealerDrafts] = useState<DealerPriceDraft[]>([
-    {
-      dealer_id: "",
-      cash_price: "",
-      credit_price: "",
-      credit_amount: "600.000₺",
-      credit_term_months: "60",
-      credit_interest_rate: "%15",
-    },
-  ]);
+  // Each row carries its own vehicle: one research can cover several
+  // brands/models for the same customer.
+  const [quoteRows, setQuoteRows] = useState<DealerRowDraft[]>([makeDealerRowDraft()]);
 
   async function loadList() {
     setState({ status: "loading" });
@@ -204,77 +298,18 @@ export default function Page() {
     void loadList();
   }, []);
 
-  useEffect(() => {
-    function maybeReopenCustomerPickerFromReturn() {
-      try {
-        const q = sessionStorage.getItem(CUSTOMER_RETURN_QUERY_KEY);
-        if (!q) return;
-        sessionStorage.removeItem(CUSTOMER_RETURN_QUERY_KEY);
+  const saving = createState.status === "saving";
 
-        setCustomerPickerOpen(true);
-        setCustomerQuery(q);
-      } catch {
-        // ignore
-      }
+  // Escape yeni taslak penceresini kapatır. Müşteri arama penceresi açıkken
+  // Escape'i o yakalar (yayılmayı durdurur), bu yüzden burada iki kez kapanmaz.
+  useEffect(() => {
+    if (!createOpen || customerPickerOpen) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape" && !saving) setCreateOpen(false);
     }
-
-    // When user comes back from "Yeni Müşteri Ekle" tab.
-    window.addEventListener("focus", maybeReopenCustomerPickerFromReturn);
-    document.addEventListener("visibilitychange", maybeReopenCustomerPickerFromReturn);
-
-    // Also check once on mount.
-    maybeReopenCustomerPickerFromReturn();
-
-    return () => {
-      window.removeEventListener("focus", maybeReopenCustomerPickerFromReturn);
-      document.removeEventListener("visibilitychange", maybeReopenCustomerPickerFromReturn);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!customerPickerOpen) return;
-    const t = setTimeout(() => setCustomerQueryDebounced(customerQuery.trim()), 250);
-    return () => clearTimeout(t);
-  }, [customerQuery, customerPickerOpen]);
-
-  useEffect(() => {
-    if (!customerPickerOpen) return;
-    const q = customerQueryDebounced.trim();
-    const digits = digitsOnly(q);
-
-    if (q.length < 2 && digits.length < 3) {
-      setCustomerResults([]);
-      setCustomerSearchState({ status: "idle" });
-      return;
-    }
-
-    const ac = new AbortController();
-    setCustomerSearchState({ status: "loading" });
-    void (async () => {
-      try {
-        const res = await fetch(`/api/customers?q=${encodeURIComponent(q)}&limit=50`, {
-          cache: "no-store",
-          signal: ac.signal,
-        });
-        const json = (await res.json().catch(() => null)) as ListApi<CustomerRow> | null;
-        if (!json) throw new Error("Geçersiz yanıt");
-        if (!res.ok || json.ok === false) throw new Error((json as any).error ?? `HTTP ${res.status}`);
-        setCustomerResults(json.data ?? []);
-        setCustomerSearchState({ status: "success" });
-      } catch (e) {
-        if (e instanceof DOMException && e.name === "AbortError") return;
-        setCustomerSearchState({ status: "error", message: e instanceof Error ? e.message : "Unknown error" });
-      }
-    })();
-
-    return () => ac.abort();
-  }, [customerQueryDebounced, customerPickerOpen]);
-
-  useEffect(() => {
-    if (!customerPickerOpen) return;
-    const raf = requestAnimationFrame(() => customerQueryRef.current?.focus());
-    return () => cancelAnimationFrame(raf);
-  }, [customerPickerOpen]);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [createOpen, customerPickerOpen, saving]);
 
   async function onDeleteResearch(id: string, status: unknown) {
     if (!id) return;
@@ -289,114 +324,38 @@ export default function Page() {
     const res = await fetch(`/api/price-researches/${id}`, { method: "DELETE" });
     const json = (await res.json().catch(() => null)) as DeleteApi | null;
     if (!json) return window.alert("Geçersiz yanıt");
-    if (!res.ok || json.ok === false) return window.alert((json as any).error ?? `HTTP ${res.status}`);
+    if (!res.ok || json.ok === false) return window.alert(errorOf(json, res.status));
     await loadList();
   }
 
-  const rows = useMemo(() => (state.status === "success" ? state.data : []), [state]);
+  const items = useMemo(
+    () => (state.status === "success" ? state.data.map((r, i) => toListItem(r, i)) : []),
+    [state],
+  );
 
-  const filteredRows = useMemo(() => {
-    if (state.status !== "success") return [] as ResearchRow[];
-
-    const q = search.trim();
-    if (!q) return state.data;
-
-    function normalize(value: string) {
-      return value
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/\p{Diacritic}/gu, "")
-        .replace(/[^a-z0-9\s]/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
-    }
-
-    const nq = normalize(q);
-    return state.data.filter((r) => {
-      const id = getString(r, "id");
-      const customerIdValue = getString(r, "customer_id");
-      const vehicleIdValue = getString(r, "vehicle_id");
-      const customer = customerLabel((r as any).customer, customerIdValue);
-      const vehicle = vehicleLabel((r as any).vehicle, vehicleIdValue);
-      const status = statusLabel((r as any).status);
-      const date = formatDate((r as any).created_at);
-      const haystack = normalize([id, customer, vehicle, status, date].filter(Boolean).join(" "));
-      return haystack.includes(nq);
-    });
-  }, [search, state]);
-
-  useEffect(() => {
-    if (state.status !== "success") {
-      setToolbarHeight(0);
-      return;
-    }
-
-    const el = toolbarRef.current;
-    if (!el) return;
-
-    const update = () => setToolbarHeight(el.getBoundingClientRect().height);
-    const raf = requestAnimationFrame(() => update());
-
-    if (typeof ResizeObserver === "undefined") {
-      return () => cancelAnimationFrame(raf);
-    }
-
-    const ro = new ResizeObserver(() => update());
-    ro.observe(el);
-    return () => {
-      cancelAnimationFrame(raf);
-      ro.disconnect();
+  const statusCounts = useMemo(() => {
+    const counts: Record<StatusFilter, number> = {
+      all: items.length,
+      draft: 0,
+      in_progress: 0,
+      completed: 0,
+      converted: 0,
+      other: 0,
     };
-  }, [state.status]);
+    for (const item of items) counts[item.statusKey] += 1;
+    return counts;
+  }, [items]);
 
-  const vehicleBrandOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const v of vehicles) {
-      if (isGazelleVehicle(v as unknown as Record<string, unknown>)) continue;
-      const b = inferVehicleBrandKey(v as unknown as Record<string, unknown>) || brandKey(v.brand);
-      if (b) set.add(b);
-    }
-    return Array.from(set).sort((a, b) => a.localeCompare(b, "tr"));
-  }, [vehicles]);
-
-  const vehiclesFiltered = useMemo(() => {
-    const brand = brandKey(vehicleBrand);
-    if (!brand) return vehicles.filter((v) => !isGazelleVehicle(v as unknown as Record<string, unknown>));
-    return vehicles.filter(
-      (v) =>
-        !isGazelleVehicle(v as unknown as Record<string, unknown>) &&
-        (inferVehicleBrandKey(v as unknown as Record<string, unknown>) || brandKey(v.brand)) === brand,
-    );
-  }, [vehicleBrand, vehicles]);
-
-  const selectedVehicleBrand = useMemo(() => {
-    const selected = vehicles.find((x) => String(x.id ?? "") === String(vehicleId ?? ""));
-    const fromVehicle = selected ? inferVehicleBrandKey(selected as unknown as Record<string, unknown>) || brandKey(selected.brand) : "";
-    const fromBrand = brandKey(vehicleBrand);
-    return fromVehicle || fromBrand;
-  }, [vehicleBrand, vehicleId, vehicles]);
-
-  const dealersFiltered = useMemo(() => {
-    const brand = selectedVehicleBrand;
-    if (!brand) return [] as DealerRow[];
-    return dealers.filter((d) => brandKey(d.brand) === brand);
-  }, [dealers, selectedVehicleBrand]);
-
-  useEffect(() => {
-    if (!createOpen) return;
-
-    const allowed = new Set(dealersFiltered.map((d) => String(d.id)));
-    const fallbackId = dealersFiltered[0]?.id ? String(dealersFiltered[0].id) : "";
-
-    setDealerDrafts((prev) => {
-      if (!prev.length) return prev;
-      return prev.map((row) => {
-        const currentId = String(row.dealer_id ?? "");
-        if (currentId && allowed.has(currentId)) return row;
-        return { ...row, dealer_id: fallbackId };
-      });
+  const filteredItems = useMemo(() => {
+    const nq = normalizeSearch(search.trim());
+    return items.filter((item) => {
+      if (statusFilter !== "all" && item.statusKey !== statusFilter) return false;
+      if (nq && !item.haystack.includes(nq)) return false;
+      return true;
     });
-  }, [createOpen, dealersFiltered]);
+  }, [items, search, statusFilter]);
+
+  const anyFilter = statusFilter !== "all" || Boolean(search.trim());
 
   async function openCreate() {
     setCreateOpen(true);
@@ -441,25 +400,7 @@ export default function Page() {
       setCustomerId("");
       setSelectedCustomer(null);
       setCustomerPickerOpen(false);
-      setCustomerQuery("");
-      setCustomerQueryDebounced("");
-      setCustomerResults([]);
-      setCustomerSearchState({ status: "idle" });
-      setVehicleBrand("");
-      setVehicleId("");
-
-      setVehicleCount("1");
-      setReferencePrice("");
-      setDealerDrafts([
-        {
-          dealer_id: "",
-          cash_price: "",
-          credit_price: "",
-          credit_amount: "600.000₺",
-          credit_term_months: "60",
-          credit_interest_rate: "%15",
-        },
-      ]);
+      setQuoteRows([makeDealerRowDraft()]);
 
       setCreateState({ status: "idle" });
     } catch (error) {
@@ -471,86 +412,44 @@ export default function Page() {
   }
 
   async function onCreateResearch() {
-    const vc = clampInt(vehicleCount, 1, 1, 1_000);
     if (!customerId) {
       setCreateState({ status: "error", message: "Müşteri seçin" });
       return;
     }
-    if (!vehicleId) {
-      setCreateState({ status: "error", message: "Araç seçin" });
+
+    const filled = quoteRows.filter((r) => !isBlankDealerRowDraft(r));
+    if (filled.some((r) => !r.vehicle_id.trim())) {
+      setCreateState({ status: "error", message: "Her satırda araç seçilmeli" });
       return;
     }
-
-    const refDigits = digitsOnly(referencePrice);
-    const reference_price = refDigits ? Number(refDigits) : null;
-    if (refDigits && !Number.isFinite(reference_price as number)) {
-      setCreateState({ status: "error", message: "Referans fiyat sayısal olmalı" });
+    if (filled.some((r) => !r.dealer_id.trim())) {
+      setCreateState({ status: "error", message: "Her satırda bayi seçilmeli" });
       return;
     }
-
-    const items = dealerDrafts
-      .map((d) => {
-        const dealer_id = d.dealer_id.trim();
-        const rawCash = d.cash_price.trim();
-        const rawCredit = d.credit_price.trim();
-        if (!dealer_id) return null;
-
-        const cashDigits = digitsOnly(rawCash);
-        const creditDigits = digitsOnly(rawCredit);
-
-        const cash_price = cashDigits ? Number(cashDigits) : null;
-        const credit_price = creditDigits ? Number(creditDigits) : null;
-
-        if (cashDigits && !Number.isFinite(cash_price as number)) throw new Error("Nakit fiyat sayısal olmalı.");
-        if (creditDigits && !Number.isFinite(credit_price as number)) throw new Error("Kredili fiyat sayısal olmalı.");
-
-        const creditAmountDigits = digitsOnly(d.credit_amount);
-        const credit_amount = creditAmountDigits ? Number(creditAmountDigits) : null;
-        if (creditAmountDigits && !Number.isFinite(credit_amount as number)) throw new Error("Kredi tutarı sayısal olmalı.");
-
-        const termDigits = digitsOnly(d.credit_term_months);
-        const credit_term_months = termDigits ? clampInt(termDigits, 0, 1, 60) : null;
-
-        const interestDigits = digitsOnly(d.credit_interest_rate);
-        const credit_interest_rate = interestDigits ? clampInt(interestDigits, 0, 0, 100) : null;
-
-        return {
-          dealer_id,
-          cash_price,
-          credit_price,
-          credit_amount,
-          credit_term_months,
-          credit_interest_rate,
-          note: null,
-          is_selected: false,
-        };
-      })
-      .filter((x): x is NonNullable<typeof x> => Boolean(x));
 
     setCreateState({ status: "saving" });
     try {
       const createRes = await fetch("/api/price-researches", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ customer_id: customerId, vehicle_id: vehicleId, vehicle_count: vc, reference_price }),
+        body: JSON.stringify({ customer_id: customerId }),
       });
       const createJson = (await createRes.json().catch(() => null)) as CreateApi | null;
       if (!createJson) throw new Error("Geçersiz yanıt");
-      if (!createRes.ok || createJson.ok === false) throw new Error((createJson as any).error ?? `HTTP ${createRes.status}`);
+      if (!createRes.ok || createJson.ok === false) throw new Error(errorOf(createJson, createRes.status));
 
       const id = getString(createJson.research, "id");
       if (!id) throw new Error("Araştırma oluşturuldu ama id yok");
 
-      // Save dealer quotes (optional)
-      if (items.length > 0) {
+      if (filled.length > 0) {
         const quotesRes = await fetch(`/api/price-researches/${id}/quotes`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ items }),
+          body: JSON.stringify({ items: filled.map(dealerRowDraftToApi) }),
         });
         const quotesJson = (await quotesRes.json().catch(() => null)) as SaveQuotesApi | null;
-        if (!quotesJson) throw new Error("Bayi teklifleri: geçersiz yanıt");
-        if (!quotesRes.ok || quotesJson.ok === false) throw new Error((quotesJson as any).error ?? `HTTP ${quotesRes.status}`);
+        if (!quotesJson) throw new Error("Bayi fiyatları: geçersiz yanıt");
+        if (!quotesRes.ok || quotesJson.ok === false) throw new Error(errorOf(quotesJson, quotesRes.status));
       }
 
       setCreateOpen(false);
@@ -565,761 +464,365 @@ export default function Page() {
     }
   }
 
+  function closeCreate() {
+    if (saving) return;
+    setCreateOpen(false);
+  }
+
+  const formBusy = createState.status === "loading" || saving;
+
+  function renderVehicle(item: ListItem, logoSize: number) {
+    return (
+      <div className={s.vehCell}>
+        {getBrandLogoSrc(item.brand) ? <BrandLogo brand={item.brand} size={logoSize} /> : null}
+        <div className={ui.cellStack}>
+          <div className={s.vehWrap}>
+            <span className={ui.semibold}>{item.vehicle}</span>
+            {item.extraVehicles > 0 ? (
+              <span className={s.morePill} title={`Bu taslakta ${item.vehicleVariety} farklı araç var`}>
+                +{item.extraVehicles} araç
+              </span>
+            ) : null}
+          </div>
+          {item.modelYear ? <span className={ui.sub}>Model yılı {item.modelYear}</span> : null}
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <main style={{ padding: 16, fontSize: 14, lineHeight: 1.35 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-        <h1 style={{ margin: 0, fontSize: 20, letterSpacing: "-0.01em" }}>Taslaklar</h1>
-        <button
-          type="button"
-          onClick={() => void openCreate()}
-          style={{
-            border: "1px solid rgba(0,0,0,0.15)",
-            background: "#111827",
-            color: "#fff",
-            borderRadius: 10,
-            padding: "9px 11px",
-            cursor: "pointer",
-            font: "inherit",
-          }}
-        >
-          Yeni Araştırma
-        </button>
+    <main className={ui.page}>
+      <div className={ui.head}>
+        <div className={ui.titleBox}>
+          <h1 className={ui.h1}>Taslaklar</h1>
+          <span className={ui.meta}>
+            Satın alma taslakları: araçları ve bayi fiyatlarını toplayın, teklife çevirin
+            {state.status === "success" ? ` · ${items.length.toLocaleString("tr-TR")} taslak` : ""}
+          </span>
+        </div>
+        <div className={ui.actions}>
+          <Link href="/rental-researches" className={`${ui.btn} ${ui.btnSecondary} ${ui.onlyDesktop}`}>
+            Kiralama taslakları
+          </Link>
+          <button className={`${ui.btn} ${ui.btnPrimary}`} type="button" onClick={() => void openCreate()}>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+              <path d="M7 1v12M1 7h12" />
+            </svg>
+            Yeni taslak
+          </button>
+        </div>
       </div>
 
-      {state.status === "loading" ? <p style={{ marginTop: 12 }}>Loading…</p> : null}
-      {state.status === "error" ? <p style={{ marginTop: 12, color: "#b91c1c" }}>{state.message}</p> : null}
-
-      {state.status === "success" ? (
-        <div
-          style={{
-            marginTop: 12,
-            border: "1px solid rgba(0,0,0,0.12)",
-            borderRadius: 12,
-            background: "var(--surface)",
-            overflowY: "auto",
-            overflowX: "hidden",
-            maxHeight: "72vh",
-          }}
-        >
-          <div
-            ref={toolbarRef}
-            style={{
-              position: "sticky",
-              top: 0,
-              zIndex: 5,
-              background: "#fff",
-              padding: 10,
-              borderBottom: "1px solid rgba(0,0,0,0.08)",
-            }}
-          >
-            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Ara: müşteri / araç / durum"
-                aria-label="Araştırma arama"
-                style={{
-                  width: "min(680px, 100%)",
-                  border: "1px solid rgba(0,0,0,0.15)",
-                  borderRadius: 10,
-                  padding: "9px 11px",
-                  fontSize: 13.5,
-                }}
-              />
-              {search.trim() ? (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  style={{
-                    border: "1px solid rgba(0,0,0,0.15)",
-                    background: "white",
-                    borderRadius: 10,
-                    padding: "7px 11px",
-                    cursor: "pointer",
-                    fontSize: 13.5,
-                  }}
-                >
-                  Temizle
-                </button>
-              ) : null}
-              <span style={{ color: "rgba(17,24,39,0.7)" }}>
-                {filteredRows.length} / {rows.length}
-              </span>
-            </div>
-          </div>
-
-          <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0, tableLayout: "fixed" }}>
-            <thead>
-              <tr>
-                {[
-                  { label: "Durum", width: 150 },
-                  { label: "Araştırma", width: 160 },
-                  { label: "Tarih", width: 120 },
-                  { label: "Müşteri", width: 260 },
-                  { label: "Araç Adedi", width: 110 },
-                  { label: "Araç Bilgisi" },
-                  { label: "İşlemler", width: 180 },
-                ].map((h) => (
-                  <th
-                    key={h.label}
-                    style={{
-                      position: "sticky",
-                      top: toolbarHeight,
-                      zIndex: 4,
-                      background: "#f3f4f6",
-                      boxShadow: "inset 0 -1px 0 rgba(0,0,0,0.08)",
-                      textAlign: "left",
-                      padding: "10px 12px",
-                      whiteSpace: "nowrap",
-                      fontSize: 12.5,
-                      width: typeof h.width === "number" ? h.width : undefined,
-                    }}
-                  >
-                    {h.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filteredRows.map((r, index) => {
-                const id = getString(r, "id");
-                const customerIdValue = getString(r, "customer_id");
-                const vehicleIdValue = getString(r, "vehicle_id");
-                const customer = customerLabel((r as any).customer, customerIdValue);
-                const vehicle = vehicleLabel((r as any).vehicle, vehicleIdValue);
-                const status = statusLabel((r as any).status);
-                const date = formatDate((r as any).created_at);
-                const vehicleCount = typeof (r as any).vehicle_count === "number" ? (r as any).vehicle_count : "-";
-                const dbResearchNo = getString(r, "research_no");
-                const legacyNo = id ? `AR-${id.slice(0, 8).toUpperCase()}` : "-";
-                const researchNo = dbResearchNo || legacyNo;
-
-                return (
-                  <tr
-                    key={id || String(index)}
-                    style={{
-                      borderTop: index === 0 ? "none" : "1px solid rgba(0,0,0,0.08)",
-                    }}
-                  >
-                    <td style={{ padding: "10px 12px", whiteSpace: "nowrap", fontSize: 13.5, width: 150 }}>{status}</td>
-                    <td style={{ padding: "10px 12px", whiteSpace: "nowrap", fontSize: 13.5, width: 190 }}>
-                      <Link href={`/price-researches/${id}`} style={{ color: "#2563eb", textDecoration: "underline" }}>
-                        {researchNo}
-                      </Link>
-                    </td>
-                    <td style={{ padding: "10px 12px", whiteSpace: "nowrap", fontSize: 13.5, width: 120 }}>{date}</td>
-                    <td style={{ padding: "10px 12px", fontSize: 13.5, width: 260 }}>
-                      <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={customer}>
-                        {customer}
-                      </div>
-                    </td>
-                    <td style={{ padding: "10px 12px", whiteSpace: "nowrap", fontSize: 13.5, width: 110 }}>{vehicleCount}</td>
-                    <td style={{ padding: "10px 12px", fontSize: 13.5 }}>
-                      <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={vehicle}>
-                        {vehicle}
-                      </div>
-                    </td>
-                    <td style={{ padding: "10px 12px", whiteSpace: "nowrap", width: 180 }}>
-                      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                        <Link
-                          href={`/price-researches/${id}`}
-                          style={{
-                            border: "1px solid rgba(0,0,0,0.15)",
-                            background: "white",
-                            borderRadius: 10,
-                            padding: "6px 10px",
-                            cursor: "pointer",
-                            font: "inherit",
-                            fontSize: 13,
-                            textDecoration: "none",
-                            color: "inherit",
-                          }}
-                        >
-                          Düzenle
-                        </Link>
-
-                        <button
-                          type="button"
-                          onClick={() => void onDeleteResearch(id, (r as any).status)}
-                          disabled={String((r as any).status || "").trim().toLowerCase() === "converted"}
-                          style={{
-                            border: "1px solid rgba(0,0,0,0.15)",
-                            background: "white",
-                            borderRadius: 10,
-                            padding: "6px 10px",
-                            cursor:
-                              String((r as any).status || "").trim().toLowerCase() === "converted" ? "not-allowed" : "pointer",
-                            font: "inherit",
-                            fontSize: 13,
-                            color: "#b91c1c",
-                          }}
-                          title={
-                            String((r as any).status || "").trim().toLowerCase() === "converted"
-                              ? "Teklife çevrilen araştırmalar silinemez"
-                              : "Sil"
-                          }
-                        >
-                          Sil
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+      {state.status === "error" ? (
+        <div className={ui.warnBox} role="alert">
+          <strong>Taslaklar yüklenemedi.</strong> {state.message}
         </div>
       ) : null}
 
-      {createOpen ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => {
-            if (createState.status === "saving") return;
-            setCreateOpen(false);
-          }}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.45)",
-            display: "grid",
-            placeItems: "center",
-            padding: 16,
-            zIndex: 60,
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: "min(920px, 100%)",
-              maxHeight: "min(90vh, 900px)",
-              overflow: "auto",
-              background: "white",
-              borderRadius: 14,
-              border: "1px solid rgba(0,0,0,0.12)",
-              boxShadow: "0 20px 60px rgba(0,0,0,0.35)",
-              padding: 14,
+      <div className={s.filterBar}>
+        <div className={`${ui.chips} ${ui.scrollOnMobile}`} role="group" aria-label="Durum filtresi">
+          {STATUS_FILTERS.filter(
+            ([key]) => key === "all" || key === "draft" || statusCounts[key] > 0 || statusFilter === key,
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={ui.chip}
+              aria-pressed={statusFilter === key}
+              onClick={() => setStatusFilter(key)}
+            >
+              {label}
+              {state.status === "success" ? (
+                <span className={`${s.chipCount} ${ui.num}`}>{statusCounts[key].toLocaleString("tr-TR")}</span>
+              ) : null}
+            </button>
+          ))}
+        </div>
+        <label className={`${ui.search} ${s.listSearch}`}>
+          <SearchIcon />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="No, müşteri veya araç"
+            aria-label="Taslaklarda ara"
+          />
+        </label>
+      </div>
+
+      <div className={ui.countLine}>
+        <span>
+          {state.status === "loading"
+            ? "Taslaklar yükleniyor…"
+            : `${filteredItems.length.toLocaleString("tr-TR")} taslak${anyFilter ? ` (toplam ${items.length.toLocaleString("tr-TR")})` : ""}`}
+        </span>
+        {anyFilter ? (
+          <button
+            type="button"
+            className={ui.linkBtn}
+            onClick={() => {
+              setSearch("");
+              setStatusFilter("all");
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-              <strong>Yeni Araştırma</strong>
-              <button
-                type="button"
-                onClick={() => {
-                  if (createState.status === "saving") return;
-                  setCreateOpen(false);
-                }}
-                style={{
-                  border: "1px solid rgba(0,0,0,0.15)",
-                  background: "white",
-                  borderRadius: 10,
-                  padding: "6px 10px",
-                  cursor: createState.status === "saving" ? "not-allowed" : "pointer",
-                }}
-              >
+            Filtreleri temizle
+          </button>
+        ) : null}
+      </div>
+
+      {state.status === "success" ? (
+        <>
+          <div className={ui.tableWrap}>
+            <table className={`${ui.table} ${s.listTable}`}>
+              <thead>
+                <tr>
+                  <th scope="col" style={{ width: "18%" }}>No</th>
+                  <th scope="col" style={{ width: "14%" }}>Müşteri</th>
+                  <th scope="col" style={{ width: "23%" }}>Araçlar</th>
+                  <th scope="col" className={ui.right} style={{ width: "5%" }}>Adet</th>
+                  <th scope="col" className={ui.right} style={{ width: "11%" }}>Avantaj</th>
+                  <th scope="col" style={{ width: "13%" }}>Durum</th>
+                  <th scope="col" style={{ width: "11%" }}>Sonraki adım</th>
+                  <th scope="col" style={{ width: 52 }}>
+                    <span className="nexa-sr-only">İşlemler</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredItems.map((item) => (
+                  <tr
+                    key={item.id}
+                    className={s.rowLink}
+                    onClick={(e) => {
+                      if ((e.target as HTMLElement).closest("a,button")) return;
+                      router.push(`/price-researches/${item.id}`);
+                    }}
+                  >
+                    <td>
+                      <div className={ui.cellStack}>
+                        <Link href={`/price-researches/${item.id}`} className={s.no}>
+                          {item.no}
+                        </Link>
+                        <span className={`${ui.sub} ${ui.num}`}>{item.date}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <div className={ui.cellStack}>
+                        <span className={`${ui.semibold} ${s.clamp}`} title={item.customer}>
+                          {item.customer}
+                        </span>
+                        {item.customerSub ? <span className={ui.sub}>{item.customerSub}</span> : null}
+                      </div>
+                    </td>
+                    <td>{renderVehicle(item, 22)}</td>
+                    <td className={`${ui.right} ${ui.num} ${ui.semibold}`}>{item.count}</td>
+                    <td className={`${ui.right} ${ui.num}`}>
+                      <div className={ui.cellStackRight}>
+                        <span className={ui.strong}>{item.advText}</span>
+                        {item.advSub ? <span className={ui.sub}>{item.advSub}</span> : null}
+                      </div>
+                    </td>
+                    <td>
+                      <span className={researchStatusClass(item.rawStatus)}>{item.statusText}</span>
+                    </td>
+                    <td>
+                      <span className={s.nextText}>{item.next}</span>
+                    </td>
+                    <td>
+                      {item.converted ? null : (
+                        <button
+                          type="button"
+                          className={`${ui.btn} ${ui.btnSecondary} ${ui.btnDanger} ${s.iconSm}`}
+                          onClick={() => void onDeleteResearch(item.id, item.rawStatus)}
+                          aria-label={`${item.no} taslağını sil`}
+                          title="Sil"
+                        >
+                          <TrashIcon />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {!filteredItems.length ? (
+                  <tr>
+                    <td colSpan={8} className={ui.muted}>
+                      {items.length ? "Bu filtrede taslak yok." : "Henüz taslak yok. Yeni taslak ile başlayın."}
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+
+          <div className={ui.cardList}>
+            {filteredItems.map((item) => (
+              <article key={item.id} className={s.mCard}>
+                <div className={s.mTop}>
+                  <div className={ui.cellStack}>
+                    <Link href={`/price-researches/${item.id}`} className={s.no}>
+                      {item.no}
+                    </Link>
+                    <span className={`${ui.sub} ${ui.num}`}>{item.date}</span>
+                  </div>
+                  <span className={researchStatusClass(item.rawStatus)}>{item.statusText}</span>
+                </div>
+                <div className={ui.cellStack}>
+                  <span className={ui.strong}>{item.customer}</span>
+                  {item.customerSub ? <span className={ui.sub}>{item.customerSub}</span> : null}
+                </div>
+                {renderVehicle(item, 26)}
+                <div className={s.mNums}>
+                  <div className={ui.cellStack}>
+                    <span className={ui.label}>Adet</span>
+                    <span className={ui.big}>{item.count}</span>
+                  </div>
+                  <div className={ui.cellStackRight}>
+                    <span className={ui.label}>{item.advSub || "Avantaj"}</span>
+                    <span className={ui.big}>{item.advText}</span>
+                  </div>
+                </div>
+                <div className={`${ui.band} ${ui.bandPlain}`}>{item.next}</div>
+                <div className={s.mActions}>
+                  <Link href={`/price-researches/${item.id}`} className={`${ui.btn} ${ui.btnSecondary}`}>
+                    Taslağı aç
+                  </Link>
+                  {item.converted ? null : (
+                    <button
+                      type="button"
+                      className={`${ui.btn} ${ui.btnSecondary} ${ui.btnDanger}`}
+                      onClick={() => void onDeleteResearch(item.id, item.rawStatus)}
+                      aria-label={`${item.no} taslağını sil`}
+                    >
+                      Sil
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
+            {!filteredItems.length ? (
+              <div className={ui.empty}>{items.length ? "Bu filtrede taslak yok." : "Henüz taslak yok."}</div>
+            ) : null}
+          </div>
+
+          <p className={ui.note}>
+            Numara biçimi: taslak NX-FA… · teklife çevrilen taslak kilitlenir ve silinemez. Avantaj, taslaktaki referans ve
+            en uygun bayi fiyatlarından hesaplanan tahmindir.
+          </p>
+        </>
+      ) : null}
+
+      {createOpen ? (
+        <div className={ui.backdrop} onClick={closeCreate}>
+          <section
+            className={`${ui.sheet} ${s.createSheet}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-draft-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className={ui.grabber} aria-hidden="true" />
+            <div className={ui.sheetHead}>
+              <div className={ui.titleBox}>
+                <h2 id="create-draft-title" className={ui.h2}>
+                  Yeni taslak
+                </h2>
+                <span className={ui.sectionSub}>
+                  Müşteriyi seçin; araçları ve bayi fiyatlarını şimdi ya da taslak ekranında ekleyin.
+                </span>
+              </div>
+              <button type="button" className={ui.closeBtn} onClick={closeCreate} disabled={saving}>
                 Kapat
               </button>
             </div>
 
-            {createState.status === "loading" ? <p style={{ marginTop: 12 }}>Form yükleniyor…</p> : null}
-            {createState.status === "error" ? <p style={{ marginTop: 12, color: "#b91c1c" }}>{createState.message}</p> : null}
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 12 }}>
-              <label style={{ display: "grid", gap: 6 }}>
-                <span style={{ fontSize: 12, color: "rgba(17,24,39,0.7)" }}>Müşteri</span>
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <button
-                    type="button"
-                    onClick={() => setCustomerPickerOpen(true)}
-                    disabled={createState.status === "loading" || createState.status === "saving"}
-                    style={{
-                      border: "1px solid rgba(0,0,0,0.15)",
-                      background: "white",
-                      borderRadius: 10,
-                      padding: "9px 11px",
-                      cursor: createState.status === "loading" || createState.status === "saving" ? "not-allowed" : "pointer",
-                      font: "inherit",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    Müşteri Ara
-                  </button>
-
-                  <div
-                    title={selectedCustomer ? customerOptionLabel(selectedCustomer) : ""}
-                    style={{
-                      flex: "0 1 280px",
-                      width: 280,
-                      maxWidth: "100%",
-                      minWidth: 0,
-                      padding: "9px 11px",
-                      borderRadius: 10,
-                      border: "1px solid rgba(0,0,0,0.15)",
-                      background: "white",
-                      color: selectedCustomer ? "inherit" : "rgba(17,24,39,0.55)",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {selectedCustomer ? customerOptionLabel(selectedCustomer) : "Seçilmedi"}
-                  </div>
-
-                  {customerId ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCustomerId("");
-                        setSelectedCustomer(null);
-                      }}
-                      disabled={createState.status === "loading" || createState.status === "saving"}
-                      style={{
-                        border: "1px solid rgba(0,0,0,0.15)",
-                        background: "white",
-                        borderRadius: 10,
-                        padding: "9px 11px",
-                        cursor: createState.status === "loading" || createState.status === "saving" ? "not-allowed" : "pointer",
-                        font: "inherit",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      Temizle
-                    </button>
-                  ) : null}
-                </div>
-              </label>
-
-              <label style={{ display: "grid", gap: 6 }}>
-                <span style={{ fontSize: 12, color: "rgba(17,24,39,0.7)" }}>Araç Markası</span>
-                <select
-                  value={vehicleBrand}
-                  onChange={(e) => {
-                    const nextBrand = e.target.value;
-                    setVehicleBrand(nextBrand);
-                    setVehicleId("");
-                  }}
-                  disabled={createState.status === "loading" || createState.status === "saving"}
-                  style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
-                >
-                  <option value="">Marka seçin…</option>
-                  {vehicleBrandOptions.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label style={{ display: "grid", gap: 6, gridColumn: "1 / -1" }}>
-                <span style={{ fontSize: 12, color: "rgba(17,24,39,0.7)" }}>Araç</span>
-                <select
-                  value={vehicleId}
-                  onChange={(e) => setVehicleId(e.target.value)}
-                  disabled={createState.status === "loading" || createState.status === "saving" || !vehicleBrand.trim()}
-                  style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
-                >
-                  <option value="">{vehicleBrand.trim() ? "Araç seçin…" : "Önce marka seçin…"}</option>
-                  {vehiclesFiltered.map((v) => (
-                    <option key={String(v.id)} value={String(v.id)}>
-                      {vehicleOptionLabel(v)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label style={{ display: "grid", gap: 6 }}>
-                <span style={{ fontSize: 12, color: "rgba(17,24,39,0.7)" }}>Araç Adedi</span>
-                <input
-                  value={vehicleCount}
-                  onChange={(e) => setVehicleCount(e.target.value)}
-                  inputMode="numeric"
-                  disabled={createState.status === "loading" || createState.status === "saving"}
-                  style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
-                />
-              </label>
-
-              <label style={{ display: "grid", gap: 6 }}>
-                <span style={{ fontSize: 12, color: "rgba(17,24,39,0.7)" }}>Referans Fiyat</span>
-                <input
-                  value={referencePrice}
-                  onChange={(e) => setReferencePrice(formatTryCurrencyInput(e.target.value))}
-                  inputMode="numeric"
-                  placeholder="(Opsiyonel)"
-                  disabled={createState.status === "loading" || createState.status === "saving"}
-                  style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
-                />
-              </label>
-            </div>
-
-            {customerPickerOpen ? (
-              <div
-                onClick={() => setCustomerPickerOpen(false)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") setCustomerPickerOpen(false);
-                }}
-                role="dialog"
-                aria-modal="true"
-                style={{
-                  position: "fixed",
-                  inset: 0,
-                  background: "rgba(0,0,0,0.45)",
-                  display: "grid",
-                  placeItems: "center",
-                  padding: 16,
-                  zIndex: 70,
-                }}
-              >
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  style={{
-                    width: "min(720px, 100%)",
-                    maxHeight: "min(80vh, 720px)",
-                    overflow: "auto",
-                    background: "white",
-                    borderRadius: 14,
-                    border: "1px solid rgba(0,0,0,0.12)",
-                    boxShadow: "0 20px 60px rgba(0,0,0,0.35)",
-                    padding: 14,
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                    <strong>Müşteri Ara</strong>
-                    <button
-                      type="button"
-                      onClick={() => setCustomerPickerOpen(false)}
-                      style={{
-                        border: "1px solid rgba(0,0,0,0.15)",
-                        background: "white",
-                        borderRadius: 10,
-                        padding: "6px 10px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      Kapat
-                    </button>
-                  </div>
-
-                  <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
-                    <input
-                      ref={customerQueryRef}
-                      value={customerQuery}
-                      onChange={(e) => setCustomerQuery(e.target.value)}
-                      placeholder="Ad Soyad / Firma Ünvanı / TCKN / Vergi No"
-                      style={{
-                        padding: "9px 11px",
-                        borderRadius: 10,
-                        border: "1px solid rgba(0,0,0,0.15)",
-                        font: "inherit",
-                      }}
-                    />
-
-                    <div style={{ fontSize: 12, color: "rgba(17,24,39,0.65)" }}>
-                      En az 2 karakter yazın (TCKN/Vergi No için en az 3 rakam).
-                    </div>
-
-                    {customerSearchState.status === "loading" ? (
-                      <div style={{ fontSize: 13 }}>Aranıyor…</div>
-                    ) : null}
-                    {customerSearchState.status === "error" ? (
-                      <div style={{ fontSize: 13, color: "#b91c1c" }}>{customerSearchState.message}</div>
-                    ) : null}
-
-                    <div style={{ display: "grid", gap: 8, marginTop: 4 }}>
-                      {customerResults.length === 0 && customerSearchState.status === "success" ? (
-                        <div style={{ display: "grid", gap: 10 }}>
-                          <div style={{ fontSize: 13, color: "rgba(17,24,39,0.7)" }}>Sonuç bulunamadı.</div>
-                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const q = customerQuery.trim();
-                                const digits = digitsOnly(q);
-                                const tokens = q
-                                  .split(/\s+/g)
-                                  .map((t) => t.trim())
-                                  .filter(Boolean);
-
-                                let type: "individual" | "corporate" = "individual";
-                                if (digits.length === 11) type = "individual";
-                                else if (digits.length >= 10) type = "corporate";
-                                else if (tokens.length >= 2) type = "individual";
-                                else type = "corporate";
-
-                                const url = `/customers?create=1&type=${type}&q=${encodeURIComponent(q)}`;
-
-                                // One-shot return behavior: when user comes back to this tab,
-                                // reopen the picker and auto-search with the same query.
-                                try {
-                                  sessionStorage.setItem(CUSTOMER_RETURN_QUERY_KEY, q);
-                                } catch {
-                                  // ignore
-                                }
-
-                                const w = window.open(url, "_blank", "noopener,noreferrer");
-                                if (!w) {
-                                  // Popup blocked: fall back to same-tab navigation.
-                                  window.location.href = url;
-                                }
-                              }}
-                              style={{
-                                border: "1px solid rgba(0,0,0,0.15)",
-                                background: "#111827",
-                                color: "white",
-                                borderRadius: 10,
-                                padding: "9px 11px",
-                                cursor: "pointer",
-                                font: "inherit",
-                              }}
-                            >
-                              Yeni Müşteri Ekle
-                            </button>
-                            <div style={{ fontSize: 12, color: "rgba(17,24,39,0.65)" }}>
-                              Yeni sekmede açılır. Kaydettikten sonra buradan tekrar arayabilirsiniz.
-                            </div>
-                          </div>
-                        </div>
-                      ) : null}
-
-                      {customerResults.map((c) => {
-                        const title = customerOptionLabel(c);
-                        const tckn = getString(c, "tckn");
-                        const tax = getString(c, "tax_number");
-                        const sub = [tckn ? `TCKN: ${tckn}` : "", tax ? `Vergi: ${tax}` : ""].filter(Boolean).join(" • ");
-                        return (
-                          <button
-                            key={String(c.id)}
-                            type="button"
-                            onClick={() => {
-                              setCustomerId(String(c.id));
-                              setSelectedCustomer(c);
-                              setCustomerPickerOpen(false);
-                            }}
-                            style={{
-                              textAlign: "left",
-                              border: "1px solid rgba(0,0,0,0.12)",
-                              background: "white",
-                              borderRadius: 12,
-                              padding: 10,
-                              cursor: "pointer",
-                            }}
-                          >
-                            <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</div>
-                            {sub ? <div style={{ marginTop: 2, fontSize: 12, color: "rgba(17,24,39,0.65)" }}>{sub}</div> : null}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              </div>
+            {createState.status === "loading" ? <p className={ui.note}>Form yükleniyor…</p> : null}
+            {createState.status === "error" ? (
+              <p className={ui.errorText} role="alert">
+                {createState.message}
+              </p>
             ) : null}
 
-            <div style={{ marginTop: 14, borderTop: "1px solid rgba(0,0,0,0.08)", paddingTop: 12 }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-                <strong>Bayi Teklifleri</strong>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDealerDrafts((prev) => [
-                      ...prev,
-                      {
-                        dealer_id: dealers[0]?.id ? String(dealers[0].id) : "",
-                        cash_price: "",
-                        credit_price: "",
-                        credit_amount: "600.000₺",
-                        credit_term_months: "60",
-                        credit_interest_rate: "%15",
-                      },
-                    ])
-                  }
-                  disabled={createState.status === "loading" || createState.status === "saving"}
-                  style={{
-                    border: "1px solid rgba(0,0,0,0.15)",
-                    background: "white",
-                    borderRadius: 10,
-                    padding: "7px 11px",
-                    cursor: "pointer",
-                    font: "inherit",
-                  }}
+            <div className={ui.fieldLabel}>
+              <span id="create-customer-label">Müşteri</span>
+              <div className={s.customerRow}>
+                <div
+                  className={`${s.customerBox} ${selectedCustomer ? "" : s.customerBoxEmpty}`}
+                  aria-labelledby="create-customer-label"
+                  title={selectedCustomer ? customerLabel(selectedCustomer, getString(selectedCustomer, "id")) : undefined}
                 >
-                  Bayi Ekle
-                </button>
-              </div>
-
-              <div style={{ display: "grid", gap: 10, marginTop: 10 }}>
-                {dealerDrafts.map((row, idx) => (
-                  <div
-                    key={idx}
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr 220px 220px auto",
-                      gap: 10,
-                      alignItems: "center",
-                    }}
-                  >
-                    <select
-                      value={row.dealer_id}
-                      onChange={(e) => {
-                        const next = e.target.value;
-                        setDealerDrafts((prev) => prev.map((p, i) => (i === idx ? { ...p, dealer_id: next } : p)));
-                      }}
-                      disabled={createState.status === "loading" || createState.status === "saving"}
-                      style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
-                    >
-                      {dealersFiltered.length === 0 ? <option value="">Bu marka için bayi yok</option> : null}
-                      {dealersFiltered.map((d) => (
-                        <option key={String(d.id)} value={String(d.id)}>
-                          {dealerOptionLabel(d)}
-                        </option>
-                      ))}
-                    </select>
-
-                    <input
-                      value={row.cash_price}
-                      onChange={(e) => {
-                        const next = formatTryCurrencyInput(e.target.value);
-                        setDealerDrafts((prev) => prev.map((p, i) => (i === idx ? { ...p, cash_price: next } : p)));
-                      }}
-                      inputMode="numeric"
-                      placeholder="Nakit fiyat"
-                      disabled={createState.status === "loading" || createState.status === "saving"}
-                      style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
-                    />
-
-                    <input
-                      value={row.credit_price}
-                      onChange={(e) => {
-                        const next = formatTryCurrencyInput(e.target.value);
-                        setDealerDrafts((prev) => prev.map((p, i) => (i === idx ? { ...p, credit_price: next } : p)));
-                      }}
-                      inputMode="numeric"
-                      placeholder="Kredili fiyat"
-                      disabled={createState.status === "loading" || createState.status === "saving"}
-                      style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
-                    />
-
-                    <button
-                      type="button"
-                      onClick={() => setDealerDrafts((prev) => prev.filter((_, i) => i !== idx))}
-                      disabled={createState.status === "loading" || createState.status === "saving" || dealerDrafts.length <= 1}
-                      style={{
-                        border: "1px solid rgba(0,0,0,0.15)",
-                        background: "white",
-                        borderRadius: 10,
-                        padding: "7px 11px",
-                        cursor: dealerDrafts.length <= 1 ? "not-allowed" : "pointer",
-                        font: "inherit",
-                      }}
-                    >
-                      Sil
-                    </button>
-                  </div>
-                ))}
-              </div>
-
-              {dealerDrafts.some((d) => digitsOnly(d.credit_price).length > 0) ? (
-                <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
-                  <div style={{ fontSize: 12, color: "rgba(17,24,39,0.7)" }}>Kredili fiyat girilen satırlar için kredi detayları</div>
-                  {dealerDrafts.map((row, idx) => {
-                    const hasCredit = digitsOnly(row.credit_price).length > 0;
-                    if (!hasCredit) return null;
-                    return (
-                      <div
-                        key={`credit-${idx}`}
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "1fr 220px 220px 220px",
-                          gap: 10,
-                          alignItems: "center",
-                        }}
-                      >
-                        <div style={{ color: "rgba(17,24,39,0.7)", fontSize: 13 }}>Satır {idx + 1}</div>
-
-                        <input
-                          value={row.credit_amount}
-                          onChange={(e) => {
-                            const next = formatTryCurrencyInput(e.target.value);
-                            setDealerDrafts((prev) => prev.map((p, i) => (i === idx ? { ...p, credit_amount: next } : p)));
-                          }}
-                          inputMode="numeric"
-                          placeholder="Kredi tutarı"
-                          disabled={createState.status === "loading" || createState.status === "saving"}
-                          style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
-                        />
-
-                        <select
-                          value={row.credit_term_months}
-                          onChange={(e) => {
-                            const next = e.target.value;
-                            setDealerDrafts((prev) => prev.map((p, i) => (i === idx ? { ...p, credit_term_months: next } : p)));
-                          }}
-                          disabled={createState.status === "loading" || createState.status === "saving"}
-                          style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
-                        >
-                          {Array.from({ length: 60 }, (_, i) => i + 1).map((m) => (
-                            <option key={m} value={String(m)}>
-                              {m} ay
-                            </option>
-                          ))}
-                        </select>
-
-                        <input
-                          value={row.credit_interest_rate}
-                          onChange={(e) => {
-                            const next = formatPercentInput(e.target.value);
-                            setDealerDrafts((prev) => prev.map((p, i) => (i === idx ? { ...p, credit_interest_rate: next } : p)));
-                          }}
-                          inputMode="numeric"
-                          placeholder="Faiz (örn. 15)"
-                          disabled={createState.status === "loading" || createState.status === "saving"}
-                          style={{ padding: "9px 11px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.15)", font: "inherit" }}
-                        />
-                      </div>
-                    );
-                  })}
+                  {selectedCustomer ? customerLabel(selectedCustomer, getString(selectedCustomer, "id")) : "Müşteri seçilmedi"}
                 </div>
-              ) : null}
+                <button
+                  className={`${ui.btn} ${ui.btnSecondary}`}
+                  type="button"
+                  onClick={() => setCustomerPickerOpen(true)}
+                  disabled={formBusy}
+                >
+                  Müşteri ara
+                </button>
+                {selectedCustomer ? (
+                  <button
+                    className={`${ui.btn} ${ui.btnSecondary}`}
+                    type="button"
+                    onClick={() => {
+                      setCustomerId("");
+                      setSelectedCustomer(null);
+                    }}
+                    disabled={formBusy}
+                  >
+                    Temizle
+                  </button>
+                ) : null}
+              </div>
             </div>
 
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 16 }}>
-              <button
-                type="button"
-                onClick={() => {
-                  if (createState.status === "saving") return;
-                  setCreateOpen(false);
-                }}
-                style={{
-                  border: "1px solid rgba(0,0,0,0.15)",
-                  background: "white",
-                  borderRadius: 10,
-                  padding: "9px 11px",
-                  cursor: "pointer",
-                  font: "inherit",
-                }}
-              >
+            <div className={s.sheetBlock}>
+              <h3 className={ui.h3}>Araçlar ve bayi fiyatları</h3>
+              <p className={ui.note}>
+                Her satır bir bayi fiyatıdır ve kendi aracını taşır. Aynı araç için birden çok bayi ekleyebilir, aynı
+                müşteri için farklı marka/modelleri yan yana araştırabilirsiniz.
+              </p>
+              <DealerQuoteRows
+                rows={quoteRows}
+                vehicles={vehicles}
+                dealers={dealers}
+                disabled={formBusy}
+                onChange={setQuoteRows}
+              />
+            </div>
+
+            <div className={s.sheetBlock}>
+              <h3 className={ui.h3}>Marka / model bazında sıralama</h3>
+              <VehicleQuoteGroups rows={quoteRows} vehicles={vehicles} dealers={dealers} />
+            </div>
+
+            <div className={s.sheetFoot}>
+              <button type="button" className={`${ui.btn} ${ui.btnSecondary}`} onClick={closeCreate} disabled={saving}>
                 Vazgeç
               </button>
               <button
                 type="button"
+                className={`${ui.btn} ${ui.btnPrimary}`}
                 onClick={() => void onCreateResearch()}
-                disabled={createState.status === "loading" || createState.status === "saving"}
-                style={{
-                  border: "1px solid rgba(0,0,0,0.15)",
-                  background: createState.status === "saving" ? "#e5e7eb" : "#111827",
-                  color: createState.status === "saving" ? "#111827" : "#fff",
-                  borderRadius: 10,
-                  padding: "9px 11px",
-                  cursor: createState.status === "saving" ? "not-allowed" : "pointer",
-                  font: "inherit",
-                }}
+                disabled={formBusy}
               >
-                {createState.status === "saving" ? "Kaydediliyor…" : "Araştırmayı Oluştur"}
+                {saving ? "Kaydediliyor…" : "Taslağı oluştur"}
               </button>
             </div>
-          </div>
+          </section>
+
         </div>
       ) : null}
+
+      <CustomerPicker
+        open={createOpen && customerPickerOpen}
+        onClose={() => setCustomerPickerOpen(false)}
+        onSelect={(c) => {
+          setCustomerId(String(c.id));
+          setSelectedCustomer(c);
+          setCustomerPickerOpen(false);
+        }}
+      />
     </main>
   );
 }

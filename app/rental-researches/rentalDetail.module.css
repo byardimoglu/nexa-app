@@ -1,0 +1,234 @@
+/*
+ * Kiralama taslağı çalışma ekranı (app/rental-researches/[id]).
+ * Taslak: "Kiralama taslağı" panosu (KiralamaTaslak).
+ */
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  min-height: 32px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--p-link);
+  text-decoration: none;
+}
+
+.back:hover {
+  text-decoration: underline;
+}
+
+.back:focus-visible,
+.bannerLink:focus-visible {
+  outline: 2px solid var(--p-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.kicker {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--p-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.subLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 14px;
+  color: var(--p-text-2);
+}
+
+/* Teklife çevrildi / kilitli şeridi (koyu). */
+.darkBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: var(--p-chip-on-bg);
+  color: var(--p-chip-on-fg);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.bannerLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.bannerLink {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+/* Bilgi şeridi (mavi). */
+.infoBox {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--d-info-bg, #f1f5ff);
+  border: 1px solid var(--d-info-border, #c9d6ff);
+  color: var(--p-info-fg);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+:global(:root[data-theme="dark"]) .infoBox {
+  --d-info-bg: rgba(77, 116, 240, 0.12);
+  --d-info-border: rgba(157, 180, 255, 0.3);
+}
+
+.infoIcon {
+  flex: none;
+  color: var(--p-primary);
+}
+
+.alertOk,
+.alertError,
+.alertWarn {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.alertOk {
+  background: var(--ok-bg, #e7f6ec);
+  color: var(--ok-ink, #166534);
+  border: 1px solid transparent;
+}
+
+.alertError {
+  background: var(--danger-bg, #fdecec);
+  color: var(--danger-ink, #b42318);
+  border: 1px solid var(--danger-border, #f5c2c0);
+}
+
+.alertWarn {
+  background: var(--p-warn-bg);
+  color: var(--p-warn-text);
+  border: 1px solid var(--p-warn-border);
+}
+
+.sectionTop {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px 12px;
+}
+
+.sectionTitle {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* Taslak bilgileri formu. */
+.customerLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.customerName {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid var(--p-border);
+  border-radius: 10px;
+  background: var(--p-bg);
+  color: var(--p-text);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select {
+  width: 100%;
+  max-width: none;
+}
+
+/* Özet kutusu. */
+.sumList {
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sumRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--p-border);
+}
+
+.sumRow > :first-child {
+  flex: none;
+  color: var(--p-muted);
+}
+
+.sumRow > :last-child {
+  min-width: 0;
+  font-weight: 600;
+  text-align: right;
+}
+
+.sumTotal {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--p-text);
+}
+
+.sumTotalLabel {
+  font-weight: 700;
+}
+
+.sumTotalValue {
+  font-family: var(--font-space-grotesk), system-ui, sans-serif;
+  font-size: 22px;
+  font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sumNote {
+  align-self: flex-end;
+  font-size: 12.5px;
+  color: var(--p-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@container panel (max-width: 640px) {
+  /* panelUi başlıktaki eylemleri tam genişliğe yayar; burada düğmeler eşit paylaşır. */
+  .headActions {
+    flex-wrap: wrap;
+  }
+
+  .headActions > * {
+    flex: 1 1 auto;
+  }
+}

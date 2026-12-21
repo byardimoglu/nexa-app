@@ -39,6 +39,26 @@ Useful commands:
 - Stop (port 3000): `powershell.exe -ExecutionPolicy Bypass -File scripts\stop-local.ps1`
 - Remove auto-start: `powershell.exe -ExecutionPolicy Bypass -File scripts\uninstall-startup-task.ps1`
 
+## Windows: daily vehicle price sync at 10:00
+
+If you want vehicle list prices in the Araçlar menu to refresh automatically every day at 10:00, install the daily sync task:
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File scripts\install-daily-vehicle-price-sync-task.ps1 -Time 10:00 -Mode prod
+```
+
+This task:
+
+- ensures the local app is running on port 3000
+- calls `POST /api/vehicle-prices/sync`
+- carries forward missing prices for the same day when needed
+- if the app starts after 10:00 and today’s sync has not run yet, it triggers the same-day sync in background automatically
+
+Useful commands:
+
+- Run once manually: `powershell.exe -ExecutionPolicy Bypass -File scripts\run-daily-vehicle-price-sync.ps1 -Mode prod`
+- Remove daily sync: `powershell.exe -ExecutionPolicy Bypass -File scripts\uninstall-daily-vehicle-price-sync-task.ps1`
+
 Notes:
 
 - Ensure `.env.local` has `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`, otherwise the app will throw at runtime.

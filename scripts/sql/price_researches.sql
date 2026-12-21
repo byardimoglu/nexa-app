@@ -21,6 +21,10 @@ create table if not exists public.price_researches (
 alter table public.price_researches
   add column if not exists research_no text null;
 
+-- Optional model year selected in UI (e.g. 2020-2100)
+alter table public.price_researches
+  add column if not exists model_year int null;
+
 -- Backfill any missing research_no values
 do $$
 begin

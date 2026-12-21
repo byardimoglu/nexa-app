@@ -1,0 +1,17 @@
+/* Müşteri formu alanları (app/_components/CustomerFields.tsx). */
+
+.fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.formGrid.formGrid {
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+}
+
+.control.control {
+  width: 100%;
+  max-width: none;
+}

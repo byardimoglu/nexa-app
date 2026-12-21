@@ -1,12 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import type { CSSProperties } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import ui from "@/app/_components/panelUi.module.css";
 import { calcLeaseBuy, type LeaseBuyInputs, type RateMode } from "@/lib/leaseBuy/calc";
 import { normalizeForCompare } from "@/lib/text/normalize";
 import { isGazelleVehicle } from "@/lib/vehicles/inferBrand";
+
+import {
+  capitalBasisLabel,
+  formatKso,
+  formatMoney,
+  recommendationOf,
+  ResultHero,
+  ResultKpis,
+  resultStyles,
+  type Recommendation,
+} from "./_components/LeaseBuyResult";
+import lb from "./leaseBuy.module.css";
 
 type ListApi<T> =
   | { ok: true; data: T[]; latencyMs?: number }
@@ -37,14 +49,17 @@ type ReportRow = {
   vehicle_id: string | null;
   vehicle_count: number;
   vehicle_label: string | null;
-  results: any;
+  // Kayıtlı sonuç JSON'u; yalnızca KSO ve öneri okunur.
+  results: { kso?: { kso?: unknown; recommended?: unknown } } | null;
 };
 
+type CapitalBasis = LeaseBuyInputs["altInvestment"]["capitalBasis"];
+
 function formatDate(value: unknown): string {
-  if (typeof value !== "string" || !value) return "-";
+  if (typeof value !== "string" || !value) return "—";
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "-";
-  return d.toLocaleString("tr-TR");
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });
 }
 
 function digitsOnly(value: string): string {
@@ -56,7 +71,7 @@ function formatTry(value: string): string {
   if (!digits) return "";
   const n = Number(digits);
   if (!Number.isFinite(n)) return "";
-  return `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(n)}₺`;
+  return `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(n)}\u00a0₺`;
 }
 
 function parseTry(value: string): number {
@@ -88,15 +103,29 @@ function vehicleLabel(v: unknown): string {
   return parts.join(" ") || String(r.name ?? r.vehicle_name ?? "") || String(r.id ?? "");
 }
 
-export default function Page() {
-  const controlStyle: CSSProperties = {
-    padding: "10px 12px",
-    borderRadius: 12,
-    border: "1px solid var(--border)",
-    background: "var(--surface)",
-    color: "var(--foreground)",
-  };
+function shortVerdict(rec: Recommendation): string {
+  if (rec === "SATIN_ALMA") return "Satın alma önde";
+  if (rec === "KIRALAMA") return "Kiralama önde";
+  return "Kararsız";
+}
 
+function VerdictBadge({ rec }: { rec: Recommendation }) {
+  const tone = rec === "SATIN_ALMA" ? ui.badgeInfo : rec === "KIRALAMA" ? lb.badgeLease : ui.badgeOutline;
+  return <span className={`${ui.badge} ${tone}`}>{shortVerdict(rec)}</span>;
+}
+
+const CAPITAL_BASES: Array<[CapitalBasis, string]> = [
+  ["downPayment", "Peşinat"],
+  ["creditAmount", "Kredi tutarı"],
+  ["totalCashOut", "Toplam nakit çıkışı"],
+];
+
+const RATE_MODES: Array<[RateMode, string]> = [
+  ["annual", "Yıllık %"],
+  ["monthly", "Aylık %"],
+];
+
+export default function Page() {
   const [state, setState] = useState<
     | { status: "loading" }
     | { status: "error"; message: string }
@@ -108,8 +137,6 @@ export default function Page() {
   const [vehiclesNote, setVehiclesNote] = useState<string | null>(null);
 
   const [search, setSearch] = useState("");
-  const toolbarRef = useRef<HTMLDivElement | null>(null);
-  const [toolbarHeight, setToolbarHeight] = useState(0);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -136,9 +163,9 @@ export default function Page() {
 
   const [altRate, setAltRate] = useState("%45");
   const [altMode, setAltMode] = useState<RateMode>("annual");
-  const [capitalBasis, setCapitalBasis] = useState<LeaseBuyInputs["altInvestment"]["capitalBasis"]>(
-    "creditAmount",
-  );
+  const [capitalBasis, setCapitalBasis] = useState<CapitalBasis>("creditAmount");
+
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const filtered = useMemo(() => {
     if (state.status !== "success") return [] as ReportRow[];
@@ -151,26 +178,6 @@ export default function Page() {
       return hay.includes(q);
     });
   }, [search, state]);
-
-  useEffect(() => {
-    if (state.status !== "success") {
-      setToolbarHeight(0);
-      return;
-    }
-    const el = toolbarRef.current;
-    if (!el) return;
-    const update = () => setToolbarHeight(el.getBoundingClientRect().height);
-    const raf = requestAnimationFrame(() => update());
-    if (typeof ResizeObserver === "undefined") {
-      return () => cancelAnimationFrame(raf);
-    }
-    const ro = new ResizeObserver(() => update());
-    ro.observe(el);
-    return () => {
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-    };
-  }, [state]);
 
   async function loadAll() {
     setState({ status: "loading" });
@@ -223,9 +230,7 @@ export default function Page() {
         all.push(...(json.data ?? []));
 
         if (all.length >= maxRows) {
-          setVehiclesNote(
-            `Araç listesi çok büyük; ilk ${maxRows} araç yüklendi. (Toplam: ${total ?? "?"})`,
-          );
+          setVehiclesNote(`Araç listesi çok büyük; ilk ${maxRows} araç yüklendi. (Toplam: ${total ?? "?"})`);
           break;
         }
 
@@ -252,7 +257,19 @@ export default function Page() {
 
   useEffect(() => {
     void loadAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Pencere açıkken Escape kapatır; açılışta odak "Kapat" düğmesine gider.
+  useEffect(() => {
+    if (!createOpen) return;
+    closeBtnRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCreateOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [createOpen]);
 
   // no vehicle search; full list is loaded via paging from /api/vehicles
 
@@ -330,7 +347,7 @@ export default function Page() {
       });
       const json = (await res.json().catch(() => null)) as CreateApi | null;
       if (!json) throw new Error("Invalid response");
-      if (!res.ok || json.ok === false) throw new Error((json as any).error ?? `HTTP ${res.status}`);
+      if (!res.ok || json.ok === false) throw new Error((json as { error?: string }).error ?? `HTTP ${res.status}`);
       setCreateOpen(false);
       if (json.id) {
         window.location.assign(`/lease-buy/${json.id}`);
@@ -344,325 +361,396 @@ export default function Page() {
     }
   }
 
+  const openCreate = () => {
+    setCreateError(null);
+    setCreateOpen(true);
+  };
+
+  const total = state.status === "success" ? state.data.length : null;
+
   return (
-    <main style={{ padding: 16 }}>
-      <div
-        ref={toolbarRef}
-        style={{
-          position: "sticky",
-          top: 0,
-          zIndex: 10,
-          background: "var(--background)",
-          paddingBottom: 10,
-          marginBottom: 10,
-          borderBottom: "1px solid var(--border)",
-        }}
-      >
-        <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>Kiralama / Satın Alma</h2>
-          <div style={{ marginLeft: "auto", display: "flex", gap: 10, alignItems: "center" }}>
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Ara… (rapor no, araç, sonuç)"
-              style={{
-                padding: "9px 12px",
-                borderRadius: 12,
-                border: "1px solid var(--border)",
-                width: 320,
-                maxWidth: "80vw",
-              }}
-            />
-            <button
-              type="button"
-              className="nexa-nav-link"
-              onClick={() => {
-                setCreateError(null);
-                setCreateOpen(true);
-              }}
-            >
-              Yeni Hesaplama Yap
-            </button>
-          </div>
+    <main className={ui.page}>
+      <div className={ui.head}>
+        <div className={ui.titleBox}>
+          <h1 className={ui.h1}>Kirala mı, al mı?</h1>
+          <span className={ui.meta}>
+            {total != null ? `${total.toLocaleString("tr-TR")} rapor · ` : ""}
+            toplam maliyet, fırsat maliyeti ve dönem sonu sonucu birlikte
+          </span>
         </div>
-        <div style={{ marginTop: 8, color: "var(--muted)", fontSize: 13 }}>
-          {state.status === "success" ? `${filtered.length} kayıt` : ""}
+        <div className={ui.actions}>
+          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={openCreate}>
+            Yeni hesaplama
+          </button>
         </div>
       </div>
 
-      {state.status === "loading" ? <p>Loading…</p> : null}
-      {state.status === "error" ? <p style={{ color: "#b91c1c" }}>{state.message}</p> : null}
-
-      {state.status === "success" ? (
-        <div
-          style={{
-            border: "1px solid var(--border)",
-            borderRadius: 14,
-            overflow: "hidden",
-            background: "var(--surface)",
-          }}
-        >
-          <div style={{ overflow: "auto", maxHeight: `calc(100vh - ${toolbarHeight + 80}px)` }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 920 }}>
-              <thead style={{ position: "sticky", top: 0, zIndex: 5 }}>
-                <tr style={{ background: "var(--surface-2)", borderBottom: "1px solid var(--border)" }}>
-                  <th style={{ textAlign: "left", padding: 10 }}>Rapor No</th>
-                  <th style={{ textAlign: "left", padding: 10 }}>Tarih</th>
-                  <th style={{ textAlign: "left", padding: 10 }}>Araç</th>
-                  <th style={{ textAlign: "right", padding: 10 }}>Adet</th>
-                  <th style={{ textAlign: "left", padding: 10 }}>Sonuç</th>
-                  <th style={{ textAlign: "right", padding: 10 }}>KSO</th>
-                  <th style={{ textAlign: "right", padding: 10 }}>Detay</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((r) => {
-                  const kso = Number(r?.results?.kso?.kso);
-                  const rec = String(r?.results?.kso?.recommended ?? "");
-                  const recLabel = rec === "SATIN_ALMA" ? "SATIN ALMA" : rec === "KIRALAMA" ? "KİRALAMA" : "NÖTR";
-                  return (
-                    <tr key={r.id} style={{ borderTop: "1px solid rgba(15,23,42,0.08)" }}>
-                      <td style={{ padding: 10, fontWeight: 800 }}>{r.report_no}</td>
-                      <td style={{ padding: 10 }}>{formatDate(r.created_at)}</td>
-                      <td style={{ padding: 10, maxWidth: 420, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        {r.vehicle_label || r.vehicle_id || "-"}
-                      </td>
-                      <td style={{ padding: 10, textAlign: "right" }}>{r.vehicle_count}</td>
-                      <td style={{ padding: 10 }}>{recLabel}</td>
-                      <td style={{ padding: 10, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                        {Number.isFinite(kso) ? kso.toFixed(2) : "-"}
-                      </td>
-                      <td style={{ padding: 10, textAlign: "right" }}>
-                        <Link className="nexa-nav-link" href={`/lease-buy/${r.id}`}>
-                          Aç
-                        </Link>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {filtered.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} style={{ padding: 14, color: "var(--muted)" }}>
-                      Kayıt yok.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
+      {state.status === "error" ? (
+        <div className={ui.warnBox} role="alert">
+          <strong>Raporlar yüklenemedi.</strong> {state.message}
         </div>
       ) : null}
 
+      <section className={ui.section} aria-labelledby="lb-reports-title">
+        <div className={ui.sectionHead}>
+          <h2 id="lb-reports-title" className={ui.h2}>
+            Raporlar
+          </h2>
+          <span className={ui.sectionSub}>
+            {state.status === "success"
+              ? `${filtered.length.toLocaleString("tr-TR")} kayıt${search.trim() ? ` (toplam ${state.data.length.toLocaleString("tr-TR")})` : ""}`
+              : state.status === "loading"
+                ? "Yükleniyor…"
+                : ""}
+          </span>
+        </div>
+
+        <div className={lb.toolbar}>
+          <label className={ui.search}>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className={ui.muted}>
+              <circle cx="8" cy="8" r="5.5" />
+              <path d="M12.5 12.5L16 16" />
+            </svg>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Rapor no, araç, sonuç ara"
+              aria-label="Raporlarda ara"
+            />
+          </label>
+        </div>
+
+        {state.status === "success" ? (
+          <>
+            <div className={ui.tableWrap}>
+              <table className={ui.tableFluid}>
+                <thead>
+                  <tr>
+                    <th scope="col">Rapor no</th>
+                    <th scope="col">Tarih</th>
+                    <th scope="col">Araç</th>
+                    <th scope="col" className={ui.right}>
+                      Adet
+                    </th>
+                    <th scope="col">Sonuç</th>
+                    <th scope="col" className={ui.right}>
+                      KSO
+                    </th>
+                    <th scope="col" className={ui.right}>
+                      <span className={lb.srOnly}>Detay</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((r) => {
+                    const rec = recommendationOf(r?.results?.kso?.recommended);
+                    return (
+                      <tr key={r.id}>
+                        <td className={lb.reportNo}>{r.report_no}</td>
+                        <td className={`${ui.num} ${lb.nowrap}`}>{formatDate(r.created_at)}</td>
+                        <td className={lb.vehicleCell} title={r.vehicle_label || r.vehicle_id || undefined}>
+                          {r.vehicle_label || r.vehicle_id || "—"}
+                        </td>
+                        <td className={`${ui.right} ${ui.num}`}>{r.vehicle_count}</td>
+                        <td>
+                          <VerdictBadge rec={rec} />
+                        </td>
+                        <td className={`${ui.right} ${ui.num} ${ui.semibold}`}>{formatKso(r?.results?.kso?.kso)}</td>
+                        <td className={ui.right}>
+                          <Link className={lb.openLink} href={`/lease-buy/${r.id}`} aria-label={`${r.report_no} raporunu aç`}>
+                            Aç
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filtered.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className={ui.muted}>
+                        {state.data.length ? "Aramayla eşleşen rapor yok." : "Kayıt yok."}
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+
+            <div className={ui.cardList}>
+              {filtered.map((r) => {
+                const rec = recommendationOf(r?.results?.kso?.recommended);
+                return (
+                  <Link key={r.id} href={`/lease-buy/${r.id}`} className={lb.rCard}>
+                    <div className={lb.rTop}>
+                      <span className={lb.reportNo}>{r.report_no}</span>
+                      <span className={`${ui.sub} ${ui.num}`}>{formatDate(r.created_at)}</span>
+                    </div>
+                    <span className={lb.rVehicle}>
+                      {r.vehicle_label || r.vehicle_id || "—"}
+                      {r.vehicle_count ? <span className={ui.muted}> · {r.vehicle_count} adet</span> : null}
+                    </span>
+                    <div className={lb.rBottom}>
+                      <VerdictBadge rec={rec} />
+                      <span>
+                        KSO <strong>{formatKso(r?.results?.kso?.kso)}</strong>
+                      </span>
+                    </div>
+                  </Link>
+                );
+              })}
+              {filtered.length === 0 ? (
+                <div className={ui.empty}>{state.data.length ? "Aramayla eşleşen rapor yok." : "Kayıt yok."}</div>
+              ) : null}
+            </div>
+          </>
+        ) : null}
+      </section>
+
+      <div className={ui.cards}>
+        <div className={ui.card}>
+          <span className={ui.cardTitle}>Paranın maliyeti</span>
+          <span className={ui.cardText}>Kredi faizi, peşinat ve sermaye bağlama etkisi birlikte değerlendirilir.</span>
+        </div>
+        <div className={ui.card}>
+          <span className={ui.cardTitle}>Yatırım ile kira ödeme</span>
+          <span className={ui.cardText}>
+            Satın almaya ayrılacak bütçenin yatırım getirisiyle kira ödemesini ne ölçüde karşılayabildiği izlenir.
+          </span>
+        </div>
+        <div className={ui.card}>
+          <span className={ui.cardTitle}>Süre sonu mantık testi</span>
+          <span className={ui.cardText}>
+            Kiralama süresi sonunda hangi modelin daha avantajlı kaldığı düzeltilmiş maliyet üzerinden görülür.
+          </span>
+        </div>
+      </div>
+
+      <p className={ui.note}>
+        Bu ekran yalnızca maliyet karşılaştırması yapmaz; sermayenin yatırıma yönlendirilmesi halinde kira ödemesinin yatırım
+        getirisiyle desteklenip desteklenemeyeceğini de gösterir.
+      </p>
+
       {createOpen ? (
         <div
-          role="dialog"
-          aria-modal="true"
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(15,23,42,0.35)",
-            display: "grid",
-            placeItems: "center",
-            padding: 16,
-            zIndex: 50,
-          }}
+          className={ui.backdrop}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setCreateOpen(false);
           }}
         >
-          <div
-            style={{
-              width: "min(980px, 100%)",
-              maxHeight: "min(92vh, 980px)",
-              overflow: "auto",
-              background: "var(--surface)",
-              borderRadius: 16,
-              border: "1px solid var(--border)",
-              boxShadow: "0 40px 90px rgba(15,23,42,0.25)",
-              padding: 14,
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 900 }}>Yeni Hesaplama</h3>
-              <div style={{ marginLeft: "auto" }}>
-                <button type="button" className="nexa-nav-link" onClick={() => setCreateOpen(false)}>
-                  Kapat
-                </button>
+          <section className={`${ui.sheet} ${lb.calcSheet}`} role="dialog" aria-modal="true" aria-labelledby="lb-create-title">
+            <span className={`${ui.grabber} ${lb.grab}`} aria-hidden="true" />
+            <div className={lb.calcHead}>
+              <div className={lb.calcTitleBox}>
+                <h2 id="lb-create-title" className={ui.h2}>
+                  Yeni hesaplama
+                </h2>
+                <span className={ui.sectionSub}>
+                  Kiralama ile satın almayı; yatırım getirisi, kira karşılama gücü ve süre sonu toplam etkiyle birlikte
+                  karşılaştırın.
+                </span>
               </div>
+              <button ref={closeBtnRef} type="button" className={ui.closeBtn} onClick={() => setCreateOpen(false)}>
+                Kapat
+              </button>
             </div>
 
-            {createError ? <p style={{ color: "#b91c1c", marginTop: 10 }}>{createError}</p> : null}
-
-            <div style={{ display: "grid", gap: 14, marginTop: 12 }}>
-              <section style={{ border: "1px solid var(--border)", borderRadius: 14, padding: 12 }}>
-                <div style={{ fontWeight: 900, marginBottom: 10 }}>Araç Bilgileri</div>
-                {vehiclesNote ? (
-                  <div style={{ color: "var(--muted)", fontSize: 12, marginBottom: 8 }}>
-                    {vehiclesLoading ? "Araçlar yükleniyor… " : ""}
-                    {vehiclesNote}
+            <div className={lb.calcBody}>
+              <div className={lb.calcInputs}>
+                {createError ? (
+                  <div className={ui.warnBox} role="alert">
+                    <strong>Oluşturulamadı.</strong> {createError}
                   </div>
                 ) : null}
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 96px", gap: 10 }}>
-                  <label style={{ display: "grid", gap: 6 }}>
-                    <span style={{ color: "var(--muted)", fontSize: 12 }}>Araç</span>
-                    <select
-                      value={vehicleId}
-                      onChange={(e) => setVehicleId(e.target.value)}
-                      style={controlStyle}
-                    >
-                      <option value="">Araç seçin…</option>
-                      {vehicles.map((v) => (
-                        <option key={String(v.id)} value={String(v.id)}>
-                          {vehicleLabel(v)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label style={{ display: "grid", gap: 6 }}>
-                    <span style={{ color: "var(--muted)", fontSize: 12 }}>Adet</span>
+                <div className={lb.group}>
+                  <span className={lb.groupKicker}>ARAÇ</span>
+                  {vehiclesNote ? (
+                    <p className={ui.note} aria-live="polite">
+                      {vehiclesNote}
+                    </p>
+                  ) : null}
+                  <div className={lb.vehicleRow}>
+                    <label className={ui.fieldLabel}>
+                      Araç
+                      <select
+                        value={vehicleId}
+                        onChange={(e) => setVehicleId(e.target.value)}
+                        className={`${ui.select} ${lb.wideSelect}`}
+                      >
+                        <option value="">Araç seçin…</option>
+                        {vehicles.map((v) => (
+                          <option key={String(v.id)} value={String(v.id)}>
+                            {vehicleLabel(v)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className={ui.fieldLabel}>
+                      Adet
+                      <input
+                        value={vehicleCount}
+                        onChange={(e) => setVehicleCount(e.target.value)}
+                        inputMode="numeric"
+                        className={`${ui.input} ${lb.center}`}
+                      />
+                    </label>
+                  </div>
+                  <label className={ui.fieldLabel}>
+                    Araç adı (elle, isteğe bağlı)
                     <input
-                      value={vehicleCount}
-                      onChange={(e) => setVehicleCount(e.target.value)}
-                      inputMode="numeric"
-                      style={{ ...controlStyle, padding: "10px 10px", textAlign: "center" }}
+                      className={ui.input}
+                      value={vehicleLabelManual}
+                      onChange={(e) => setVehicleLabelManual(e.target.value)}
+                      placeholder="Örn: Renault Clio 1.0 TCe"
                     />
                   </label>
+                  <p className={ui.note}>Araç seçemiyorsanız bu alanı doldurup devam edebilirsiniz.</p>
                 </div>
 
-                <div style={{ display: "grid", gap: 6, marginTop: 10 }}>
-                  <span style={{ color: "var(--muted)", fontSize: 12 }}>Araç adı (manuel / opsiyonel)</span>
-                  <input
-                    style={controlStyle}
-                    value={vehicleLabelManual}
-                    onChange={(e) => setVehicleLabelManual(e.target.value)}
-                    placeholder="Örn: Renault Clio 1.0 TCe"
-                  />
-                  <div style={{ color: "var(--muted)", fontSize: 12 }}>
-                    Not: Araç seçemiyorsanız bu alanı doldurup devam edebilirsiniz.
+                <div className={lb.group}>
+                  <span className={`${lb.groupKicker} ${lb.groupKickerBuy}`}>SATIN ALMA</span>
+                  <div className={ui.grid2}>
+                    <label className={ui.fieldLabel}>
+                      Araç birim fiyatı
+                      <input className={ui.input} inputMode="numeric" value={buyUnitPrice} onChange={(e) => setBuyUnitPrice(formatTry(e.target.value))} />
+                    </label>
+                    <label className={ui.fieldLabel}>
+                      Peşinat
+                      <input className={ui.input} inputMode="numeric" value={buyDownPayment} onChange={(e) => setBuyDownPayment(formatTry(e.target.value))} />
+                    </label>
+                    <label className={ui.fieldLabel}>
+                      Kredi tutarı
+                      <input className={ui.input} inputMode="numeric" value={buyCreditAmount} onChange={(e) => setBuyCreditAmount(formatTry(e.target.value))} />
+                    </label>
+                    <label className={ui.fieldLabel}>
+                      Kredi vadesi (ay)
+                      <input className={ui.input} value={buyTermMonths} onChange={(e) => setBuyTermMonths(e.target.value)} inputMode="numeric" />
+                    </label>
+                    <label className={ui.fieldLabel}>
+                      Faiz oranı (yıllık %)
+                      <input className={ui.input} inputMode="numeric" value={buyInterest} onChange={(e) => setBuyInterest(formatPercent(e.target.value))} />
+                    </label>
+                    <label className={ui.fieldLabel}>
+                      Yıllık değer kaybı (%)
+                      <input className={ui.input} inputMode="numeric" value={buyDep} onChange={(e) => setBuyDep(formatPercent(e.target.value))} />
+                    </label>
+                    <label className={ui.fieldLabel}>
+                      Satış süresi (ay)
+                      <input className={ui.input} value={buySaleMonths} onChange={(e) => setBuySaleMonths(e.target.value)} inputMode="numeric" />
+                    </label>
                   </div>
                 </div>
-              </section>
 
-              <section style={{ border: "1px solid var(--border)", borderRadius: 14, padding: 12 }}>
-                <div style={{ fontWeight: 900, marginBottom: 10 }}>SATIN ALMA (BUY)</div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
-                  <label style={{ display: "grid", gap: 6 }}>
-                    <span style={{ color: "var(--muted)", fontSize: 12 }}>Araç birim fiyatı</span>
-                    <input style={controlStyle} value={buyUnitPrice} onChange={(e) => setBuyUnitPrice(formatTry(e.target.value))} />
-                  </label>
-                  <label style={{ display: "grid", gap: 6 }}>
-                    <span style={{ color: "var(--muted)", fontSize: 12 }}>Peşinat</span>
-                    <input style={controlStyle} value={buyDownPayment} onChange={(e) => setBuyDownPayment(formatTry(e.target.value))} />
-                  </label>
-                  <label style={{ display: "grid", gap: 6 }}>
-                    <span style={{ color: "var(--muted)", fontSize: 12 }}>Kredi tutarı</span>
-                    <input style={controlStyle} value={buyCreditAmount} onChange={(e) => setBuyCreditAmount(formatTry(e.target.value))} />
-                  </label>
-                  <label style={{ display: "grid", gap: 6 }}>
-                    <span style={{ color: "var(--muted)", fontSize: 12 }}>Vade (ay)</span>
-                    <input style={controlStyle} value={buyTermMonths} onChange={(e) => setBuyTermMonths(e.target.value)} inputMode="numeric" />
-                  </label>
-                  <label style={{ display: "grid", gap: 6 }}>
-                    <span style={{ color: "var(--muted)", fontSize: 12 }}>Faiz oranı (yıllık %)</span>
-                    <input style={controlStyle} value={buyInterest} onChange={(e) => setBuyInterest(formatPercent(e.target.value))} />
-                  </label>
-                  <label style={{ display: "grid", gap: 6 }}>
-                    <span style={{ color: "var(--muted)", fontSize: 12 }}>Yıllık değer kaybı (%)</span>
-                    <input style={controlStyle} value={buyDep} onChange={(e) => setBuyDep(formatPercent(e.target.value))} />
-                  </label>
-                  <label style={{ display: "grid", gap: 6 }}>
-                    <span style={{ color: "var(--muted)", fontSize: 12 }}>Satış süresi (ay)</span>
-                    <input style={controlStyle} value={buySaleMonths} onChange={(e) => setBuySaleMonths(e.target.value)} inputMode="numeric" />
-                  </label>
-                </div>
-              </section>
-
-              <section style={{ border: "1px solid var(--border)", borderRadius: 14, padding: 12 }}>
-                <div style={{ fontWeight: 900, marginBottom: 10 }}>KİRALAMA (LEASE)</div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
-                  <label style={{ display: "grid", gap: 6 }}>
-                    <span style={{ color: "var(--muted)", fontSize: 12 }}>Aylık kira bedeli</span>
-                    <input style={controlStyle} value={leaseMonthly} onChange={(e) => setLeaseMonthly(formatTry(e.target.value))} />
-                  </label>
-                  <label style={{ display: "grid", gap: 6 }}>
-                    <span style={{ color: "var(--muted)", fontSize: 12 }}>Kira süresi (ay)</span>
-                    <input style={controlStyle} value={leaseTermMonths} onChange={(e) => setLeaseTermMonths(e.target.value)} inputMode="numeric" />
-                  </label>
-                  <label style={{ display: "grid", gap: 6 }}>
-                    <span style={{ color: "var(--muted)", fontSize: 12 }}>İlk ödeme / peşinat</span>
-                    <input style={controlStyle} value={leaseUpfront} onChange={(e) => setLeaseUpfront(formatTry(e.target.value))} />
-                  </label>
-                  <label style={{ display: "grid", gap: 6, gridColumn: "span 2" }}>
-                    <span style={{ color: "var(--muted)", fontSize: 12 }}>Dahil hizmetler (opsiyonel)</span>
-                    <input style={controlStyle} value={leaseServices} onChange={(e) => setLeaseServices(e.target.value)} />
-                  </label>
-                  <label style={{ display: "grid", gap: 6 }}>
-                    <span style={{ color: "var(--muted)", fontSize: 12 }}>Vergi avantajı (toplam, opsiyonel)</span>
-                    <input style={controlStyle} value={leaseTaxAdv} onChange={(e) => setLeaseTaxAdv(formatTry(e.target.value))} />
-                  </label>
-                </div>
-              </section>
-
-              <section style={{ border: "1px solid var(--border)", borderRadius: 14, padding: 12 }}>
-                <div style={{ fontWeight: 900, marginBottom: 10 }}>FIRSAT MALİYETİ / YATIRIM</div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
-                  <label style={{ display: "grid", gap: 6 }}>
-                    <span style={{ color: "var(--muted)", fontSize: 12 }}>Alternatif yatırım getirisi</span>
-                    <input style={controlStyle} value={altRate} onChange={(e) => setAltRate(formatPercent(e.target.value))} />
-                  </label>
-                  <label style={{ display: "grid", gap: 6 }}>
-                    <span style={{ color: "var(--muted)", fontSize: 12 }}>Getiri tipi</span>
-                    <select style={controlStyle} value={altMode} onChange={(e) => setAltMode(e.target.value as RateMode)}>
-                      <option value="annual">Yıllık %</option>
-                      <option value="monthly">Aylık %</option>
-                    </select>
-                  </label>
-                  <label style={{ display: "grid", gap: 6 }}>
-                    <span style={{ color: "var(--muted)", fontSize: 12 }}>Sermaye baz (zorunlu)</span>
-                    <select style={controlStyle} value={capitalBasis} onChange={(e) => setCapitalBasis(e.target.value as any)}>
-                      <option value="downPayment">Peşinat</option>
-                      <option value="creditAmount">Kredi tutarı</option>
-                      <option value="totalCashOut">Toplam nakit çıkışı (peşinat+taksitler)</option>
-                    </select>
+                <div className={lb.group}>
+                  <span className={lb.groupKicker}>KİRALAMA</span>
+                  <div className={ui.grid2}>
+                    <label className={ui.fieldLabel}>
+                      Aylık kira bedeli
+                      <input className={ui.input} inputMode="numeric" value={leaseMonthly} onChange={(e) => setLeaseMonthly(formatTry(e.target.value))} />
+                    </label>
+                    <label className={ui.fieldLabel}>
+                      Kira süresi (ay)
+                      <input className={ui.input} value={leaseTermMonths} onChange={(e) => setLeaseTermMonths(e.target.value)} inputMode="numeric" />
+                    </label>
+                    <label className={ui.fieldLabel}>
+                      İlk ödeme / peşinat
+                      <input className={ui.input} inputMode="numeric" value={leaseUpfront} onChange={(e) => setLeaseUpfront(formatTry(e.target.value))} />
+                    </label>
+                    <label className={ui.fieldLabel}>
+                      Vergi avantajı (toplam, isteğe bağlı)
+                      <input className={ui.input} inputMode="numeric" value={leaseTaxAdv} onChange={(e) => setLeaseTaxAdv(formatTry(e.target.value))} />
+                    </label>
+                  </div>
+                  <label className={ui.fieldLabel}>
+                    Dahil hizmetler (isteğe bağlı)
+                    <input className={ui.input} value={leaseServices} onChange={(e) => setLeaseServices(e.target.value)} />
                   </label>
                 </div>
 
-                <div style={{ marginTop: 10, color: "var(--muted)", fontSize: 12 }}>
-                  Not: Bu alan sermaye bazını seçtirerek gizli varsayım yapmamak için zorunludur.
-                </div>
-              </section>
-
-              <section style={{ border: "1px solid var(--border)", borderRadius: 14, padding: 12 }}>
-                <div style={{ fontWeight: 900, marginBottom: 10 }}>ÖN İZLEME (KSO)</div>
-                {preview.ok ? (
-                  <div style={{ display: "grid", gap: 8 }}>
-                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                      <div style={{ fontWeight: 900 }}>KSO: {preview.res.kso.kso.toFixed(2)}</div>
-                      <div style={{ color: "var(--muted)" }}>{preview.res.kso.verdictText}</div>
+                <div className={lb.group}>
+                  <span className={lb.groupKicker}>FIRSAT MALİYETİ</span>
+                  <div className={ui.grid2}>
+                    <label className={ui.fieldLabel}>
+                      Alternatif yatırım getirisi
+                      <input className={ui.input} inputMode="numeric" value={altRate} onChange={(e) => setAltRate(formatPercent(e.target.value))} />
+                    </label>
+                    <div className={lb.chipField}>
+                      <span id="lb-rate-mode">Getiri tipi</span>
+                      <div className={ui.chips} role="group" aria-labelledby="lb-rate-mode">
+                        {RATE_MODES.map(([key, label]) => (
+                          <button key={key} type="button" className={ui.chip} aria-pressed={altMode === key} onClick={() => setAltMode(key)}>
+                            {label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                    <div style={{ color: "var(--muted)", fontSize: 12, whiteSpace: "pre-line" }}>{preview.res.executiveSummary}</div>
                   </div>
-                ) : (
-                  <div style={{ color: "#b91c1c" }}>{preview.message}</div>
-                )}
-              </section>
+                  <div className={lb.chipField}>
+                    <span id="lb-basis">Yatırıma gidecek para (sermaye baz, zorunlu)</span>
+                    <div className={ui.chips} role="group" aria-labelledby="lb-basis">
+                      {CAPITAL_BASES.map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          className={ui.chip}
+                          aria-pressed={capitalBasis === key}
+                          onClick={() => setCapitalBasis(key)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <p className={ui.note}>
+                    Satın almaya ayrılacak bütçenin hangi kısmının yatırıma yönlendirileceğini burada seçersiniz. Toplam nakit
+                    çıkışı = peşinat + taksitler. Böylece yatırım getirisi ile kira ödeme gücü şeffaf biçimde ölçülür.
+                  </p>
+                </div>
+              </div>
 
-              <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-                <button type="button" className="nexa-nav-link" onClick={() => setCreateOpen(false)}>
-                  Vazgeç
-                </button>
-                <button
-                  type="button"
-                  className="nexa-nav-link"
-                  onClick={() => void onCreate()}
-                  disabled={createSaving}
-                >
-                  {createSaving ? "Oluşturuluyor…" : "Oluştur"}
-                </button>
+              <div className={lb.calcResult}>
+                {preview.ok && !preview.inputs.buy.unitPrice && !preview.inputs.lease.monthlyLease ? (
+                  <div className={lb.previewError} role="status">
+                    <strong>Sonuç burada görünecek</strong>
+                    <span>Araç birim fiyatını ve aylık kira bedelini girince karşılaştırma kendiliğinden hesaplanır.</span>
+                  </div>
+                ) : preview.ok ? (
+                  <>
+                    <ResultHero
+                      results={preview.res}
+                      saleAfterMonths={preview.inputs.buy.saleAfterMonths}
+                      leaseTermMonths={preview.inputs.lease.termMonths}
+                      titleId="lb-preview-title"
+                    />
+                    <ResultKpis results={preview.res} capitalBasis={preview.inputs.altInvestment.capitalBasis} />
+                    <div className={resultStyles.coverOk}>
+                      Sermaye baz: {capitalBasisLabel(preview.inputs.altInvestment.capitalBasis)} · Dönem sonu yatırım değeri:{" "}
+                      {formatMoney(preview.res.leaseStrategy.futureValueAtLeaseEnd)}
+                    </div>
+                    <details className={lb.summaryDetails}>
+                      <summary>Yönetici özeti</summary>
+                      <p className={resultStyles.summaryText}>{preview.res.executiveSummary}</p>
+                    </details>
+                  </>
+                ) : (
+                  <div className={lb.previewError} role="status">
+                    <strong>Ön izleme hesaplanamadı</strong>
+                    <span>{preview.message}</span>
+                  </div>
+                )}
               </div>
             </div>
-          </div>
+
+            <div className={lb.calcFoot}>
+              <span className={`${ui.note} ${lb.calcFootNote}`}>Oluşturunca rapor kaydedilir ve rapor sayfası açılır.</span>
+              <button type="button" className={`${ui.btn} ${ui.btnSecondary}`} onClick={() => setCreateOpen(false)}>
+                Vazgeç
+              </button>
+              <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => void onCreate()} disabled={createSaving}>
+                {createSaving ? "Oluşturuluyor…" : "Oluştur"}
+              </button>
+            </div>
+          </section>
         </div>
       ) : null}
     </main>

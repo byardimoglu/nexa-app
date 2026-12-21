@@ -14,6 +14,9 @@ create table if not exists public.opportunities (
   vehicle_id uuid not null references public.vehicles(id) on delete restrict,
   dealer_id uuid null references public.dealers(id) on delete set null,
 
+  -- Optional model year selected in UI (e.g. 2020-2100)
+  model_year int null,
+
   min_vehicle_count int not null default 1,
 
   -- Prices are stored as integer TRY (no kuruş)
@@ -28,6 +31,10 @@ create table if not exists public.opportunities (
   constraint opportunities_dealer_price_check check (dealer_price >= 0),
   constraint opportunities_list_price_check check (list_price is null or list_price >= 0)
 );
+
+-- Add column for existing installations (idempotent)
+alter table public.opportunities
+  add column if not exists model_year int null;
 
 create index if not exists opportunities_deal_date_idx on public.opportunities (deal_date desc);
 create index if not exists opportunities_vehicle_id_idx on public.opportunities (vehicle_id);

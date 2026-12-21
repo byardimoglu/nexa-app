@@ -2,9 +2,7 @@ import { NextResponse } from "next/server";
 
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { fetchHtml } from "@/lib/sifiraracal/fetch";
-import { parseBrandModelsPage } from "@/lib/sifiraracal/parse";
 import { parseBrandPriceListPage } from "@/lib/sifiraracal/priceList";
-import { ccToEngineVolume, extractEnginePowerHp } from "@/lib/sifiraracal/priceList";
 import { decodeHtmlEntities, normalizeKey, slugifyTr } from "@/lib/sifiraracal/text";
 
 type VehicleRow = {
@@ -203,23 +201,18 @@ export async function POST(req: Request) {
       if (!bMap || bMap.size === 0) continue;
 
       const priceListUrl = `https://www.sifiraracal.com/${info.brandSlug}-fiyat-listesi`;
-      const brandModelsUrl = `https://www.sifiraracal.com/${info.brandSlug}-modelleri`;
-
-      const [priceListHtml, brandModelsHtml] = await Promise.all([
-        fetchHtml(priceListUrl),
-        fetchHtml(brandModelsUrl),
-      ]);
+      const priceListHtml = await fetchHtml(priceListUrl);
 
       const entries = parseBrandPriceListPage(priceListHtml);
-      const models = parseBrandModelsPage(brandModelsHtml);
-      const modelByUrlPath = new Map<string, { model: string }>();
-      for (const m of models) modelByUrlPath.set(m.urlPath, { model: m.model });
 
       // entryKey -> packageName(s)
-      const entryByKey = new Map<string, Set<{ packageName: string; fuel: string; transmission: string; engineCc: number | null }>>();
+      const entryByKey = new Map<
+        string,
+        Set<{ packageName: string; fuel: string; transmission: string; engineVolume: string | null; enginePower: string | null }>
+      >();
 
       for (const e of entries) {
-        const model = modelByUrlPath.get(e.modelBasePath)?.model ?? "";
+        const model = e.model;
         if (!model) continue;
 
         const modelKey = normalizeKey(model);
@@ -232,7 +225,13 @@ export async function POST(req: Request) {
         const transmission = decodeHtmlEntities(e.transmission ?? "");
 
         const set = entryByKey.get(k) ?? new Set();
-        set.add({ packageName: pkg, fuel, transmission, engineCc: e.engineCc ?? null });
+        set.add({
+          packageName: pkg,
+          fuel,
+          transmission,
+          engineVolume: e.engineVolume,
+          enginePower: e.enginePower,
+        });
         entryByKey.set(k, set);
       }
 
@@ -256,15 +255,12 @@ export async function POST(req: Request) {
           continue;
         }
 
-        const engineVolume = ccToEngineVolume(entry.engineCc ?? null);
-        const enginePower = extractEnginePowerHp(pkg);
-
         const patch: Record<string, unknown> = {
           package_name: pkg,
           fuel_type: entry.fuel || null,
           transmission: entry.transmission || null,
-          engine_volume: engineVolume ?? null,
-          engine_power: enginePower ?? null,
+          engine_volume: entry.engineVolume ?? null,
+          engine_power: entry.enginePower ?? null,
         };
 
         if (!dryRun) {

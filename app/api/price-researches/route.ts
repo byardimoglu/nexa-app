@@ -47,6 +47,7 @@ type CreateBody = {
   vehicle_count?: number | string;
   reference_price?: number | string | null;
   note?: string | null;
+  model_year?: number | string | null;
 };
 
 export async function GET(req: Request) {
@@ -120,11 +121,39 @@ export async function GET(req: Request) {
     // ignore healing errors; listing should still work
   }
 
+  const researchIds = researches
+    .map((r) => getString(r, "id"))
+    .filter((v): v is string => Boolean(v));
+
+  let quotes: Array<Record<string, unknown>> = [];
+  if (researchIds.length) {
+    const quotesRes = await supabase
+      .from("price_research_dealer_quotes")
+      .select("*")
+      .in("research_id", researchIds)
+      .order("created_at", { ascending: true });
+
+    if (quotesRes.error) {
+      const msg = quotesRes.error.message;
+      return NextResponse.json(
+        { ok: false, error: isMissingResearchSchema(msg) ? migrationMessage() : msg, latencyMs: Date.now() - startedAt },
+        { status: 500 },
+      );
+    }
+    quotes = (quotesRes.data ?? []) as Array<Record<string, unknown>>;
+  }
+
   const customerIds = Array.from(
     new Set(researches.map((r) => getString(r, "customer_id")).filter((v): v is string => Boolean(v))),
   );
+  // A draft can cover several vehicles, one per quote row.
   const vehicleIds = Array.from(
-    new Set(researches.map((r) => getString(r, "vehicle_id")).filter((v): v is string => Boolean(v))),
+    new Set(
+      [
+        ...researches.map((r) => getString(r, "vehicle_id")),
+        ...quotes.map((q) => getString(q, "vehicle_id")),
+      ].filter((v): v is string => Boolean(v)),
+    ),
   );
 
   let customers: unknown[] = [];
@@ -163,13 +192,29 @@ export async function GET(req: Request) {
     if (id) vehiclesById.set(id, v);
   }
 
+  const quotesByResearchId = new Map<string, Array<Record<string, unknown>>>();
+  for (const q of quotes) {
+    const rid = getString(q, "research_id");
+    if (!rid) continue;
+    const list = quotesByResearchId.get(rid) ?? [];
+    list.push({ ...q, vehicle: vehiclesById.get(getString(q, "vehicle_id") ?? "") ?? null });
+    quotesByResearchId.set(rid, list);
+  }
+
   const enriched = researches.map((r) => {
     const customerId = getString(r, "customer_id");
     const vehicleId = getString(r, "vehicle_id");
+    const rows = quotesByResearchId.get(getString(r, "id") ?? "") ?? [];
+
     return {
       ...r,
       customer: customerId ? customersById.get(customerId) ?? null : null,
       vehicle: vehicleId ? vehiclesById.get(vehicleId) ?? null : null,
+      quotes: rows,
+      row_count: rows.length,
+      vehicle_variety: new Set(
+        rows.map((row) => getString(row, "vehicle_id")).filter(Boolean),
+      ).size,
     };
   });
 
@@ -254,13 +299,9 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  if (!vehicle_id) {
-    return NextResponse.json(
-      { ok: false, error: "Araç zorunludur", latencyMs: Date.now() - startedAt },
-      { status: 400 },
-    );
-  }
-  if (!Number.isFinite(vehicle_count) || vehicle_count <= 0) {
+  // The vehicle lives on the quote rows; the header only mirrors the primary
+  // one, so a draft may start with nothing but a customer.
+  if (Number.isFinite(vehicle_count) && vehicle_count <= 0) {
     return NextResponse.json(
       { ok: false, error: "Araç adedi 1+ olmalı", latencyMs: Date.now() - startedAt },
       { status: 400 },
@@ -269,6 +310,8 @@ export async function POST(req: Request) {
 
   const reference_price = toNumber(body.reference_price) ?? null;
   const note = typeof body.note === "string" ? body.note.trim() : null;
+
+  const model_year = toNumber(body.model_year);
 
   // Generate a human-friendly research number:
   // NX-FA + YYYYDDMM + 4-digit daily counter (Europe/Istanbul)
@@ -285,7 +328,16 @@ export async function POST(req: Request) {
 
     const insertRes = await supabase
       .from("price_researches")
-      .insert({ research_no, customer_id, vehicle_id, vehicle_count, reference_price, status: "draft", note })
+      .insert({
+        research_no,
+        customer_id,
+        vehicle_id: vehicle_id || null,
+        vehicle_count: Number.isFinite(vehicle_count) ? vehicle_count : 1,
+        reference_price,
+        status: "draft",
+        note,
+        model_year,
+      })
       .select("*")
       .single();
 

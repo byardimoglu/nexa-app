@@ -1,471 +1,729 @@
-.doc {
-  --text: var(--foreground);
-  --muted: var(--muted);
-  --border: var(--border);
-  --bg-soft: var(--surface);
-  --bg-head: var(--surface-2);
-  --accent: var(--accent);
-  --success: #16a34a;
-  --danger: #dc2626;
-  --warning: #d97706;
+/*
+ * Kiralama teklifi (app/rental-offers/[id]/RentalOfferDetail.tsx).
+ * Bu dosyayı yalnızca kiralama teklifi kullanır.
+ *
+ * İki parça var:
+ *  - Panel (ekranda): "Teklif" panosunun düzeni — başlık, işlemler, göstergeler,
+ *    seçenekler, durum. Yazdırırken gizlenir (.noPrint).
+ *  - Müşteri dosyası (A4): "Kiralama teklif dosyası" panosu. Kâğıt olduğu için
+ *    koyu temada da beyaz kalır; renkleri kendi değişkenlerinden gelir.
+ */
 
-  color: var(--text);
-  font-family: inherit;
+/* ---------- Panel ---------- */
+
+.root {
+  min-width: 0;
 }
 
-.header {
+.screen {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 12px 14px;
-  border-bottom: 1px solid var(--border);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--accent) 10%, transparent),
-    transparent
-  );
-  border-radius: 14px;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
 }
 
-.brand {
-  display: flex;
+.back {
+  display: inline-flex;
   align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  min-height: 32px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--p-link);
+  text-decoration: none;
+}
+
+.back:hover {
+  text-decoration: underline;
+}
+
+.titleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.title {
+  overflow-wrap: anywhere;
+}
+
+.metaLine {
+  font-size: 14px;
+  color: var(--p-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.metaLine a {
+  color: var(--p-link);
+  font-weight: 600;
+}
+
+.back:focus-visible,
+.metaLine a:focus-visible,
+.opt:focus-visible {
+  outline: 2px solid var(--p-primary);
+  outline-offset: 2px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.alertOk,
+.alertError {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.alertOk {
+  background: var(--ok-bg, #e7f6ec);
+  color: var(--ok-ink, #166534);
+}
+
+.alertError {
+  background: var(--danger-bg, #fdecec);
+  color: var(--danger-ink, #b42318);
+  border: 1px solid var(--danger-border, #f5c2c0);
+}
+
+.kpiDark {
+  background: var(--p-chip-on-bg);
+  border-color: var(--p-chip-on-bg);
+  color: var(--p-chip-on-fg);
+}
+
+.kpiDark .kpiDarkSub {
+  color: inherit;
+  opacity: 0.75;
+}
+
+/* Durum ve müşteri kartları yan yana; dar panelde alt alta. */
+.cardsRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+.sectionTop {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px 12px;
+}
+
+.editorBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: 12px;
 }
 
-.logoWrap {
-  display: inline-flex;
+.dateField {
+  width: 200px;
+}
+
+.saveRow {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  padding: 10px 14px;
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  border: 1px solid var(--border);
-  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12);
+  gap: 10px;
 }
 
-.logo {
-  width: 360px;
-  height: 120px;
+.h2Small {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
 }
 
-.brandTitle {
-  font-weight: 800;
-  letter-spacing: 0.2px;
-}
-
-.brandSubtitle {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.meta {
-  text-align: right;
+.statusGrid {
   display: grid;
-  gap: 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 
-.metaLabel {
+.opt {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--p-border-strong);
+  border-radius: 10px;
+  background: var(--p-surface);
+  color: var(--p-text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.opt:hover:not(:disabled) {
+  border-color: var(--p-primary);
+}
+
+.opt[aria-pressed="true"] {
+  border: 2px solid var(--p-primary);
+  padding: 7px 11px;
+  background: var(--o-selected-bg, #f1f5ff);
+}
+
+:global(:root[data-theme="dark"]) .opt[aria-pressed="true"] {
+  --o-selected-bg: rgba(77, 116, 240, 0.16);
+}
+
+.opt:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.smallNote {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--p-muted);
+}
+
+.docIntro {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px 12px;
+}
+
+/* Kâğıdın durduğu masa. Dar ekranda belge kendi içinde yana kayar. */
+.docStage {
+  border-radius: 14px;
+  background: var(--o-stage, #e9eef5);
+  border: 1px solid var(--p-border);
+  padding: 28px;
+  overflow-x: auto;
+}
+
+:global(:root[data-theme="dark"]) .docStage {
+  --o-stage: #070c17;
+}
+
+/* ---------- Müşteri dosyası (A4) ---------- */
+
+.doc {
+  --doc-ink: #0b1324;
+  --doc-ink-2: #33415c;
+  --doc-muted: #5b6b82;
+  --doc-rule: #c9d3e1;
+  --doc-primary: #1d47c9;
+  --doc-primary-ink: #14338f;
+  --doc-selected: #f1f5ff;
+  --doc-selected-border: #c9d6ff;
+  /* Belgenin içindeki ortak bileşenler (logo) kâğıt renklerini görsün. */
+  --foreground: #0b1324;
+  --accent: #1d47c9;
+  --surface: #ffffff;
+  --border: #c9d3e1;
+  --muted: #5b6b82;
+
+  box-sizing: border-box;
+  width: 794px;
+  min-height: 1123px;
+  margin: 0 auto;
+  padding: 48px 56px;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  color: var(--doc-ink);
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow: 0 10px 30px rgba(11, 19, 36, 0.14);
+}
+
+.doc *,
+.doc *::before,
+.doc *::after {
+  box-sizing: border-box;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.docHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--doc-ink);
+}
+
+.brandBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.docLogo {
+  display: block;
+  width: auto;
+  height: 40px;
+  max-width: 260px;
+  object-fit: contain;
+  object-position: left center;
+}
+
+.tagline {
   font-size: 12px;
-  color: var(--muted);
+  color: var(--doc-ink-2);
 }
 
-.metaValue {
-  font-weight: 800;
+.docMeta {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 14px;
+  row-gap: 1px;
+  font-size: 12.5px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  justify-content: center;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
+.docMeta dt {
+  color: var(--doc-muted);
+}
+
+.docMeta dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.docMeta dd.docNo {
+  font-weight: 700;
+}
+
+.docTitle {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 16px;
+}
+
+.docH1 {
+  margin: 0;
+  font-family: var(--font-space-grotesk), system-ui, sans-serif;
+  font-size: 24px;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  font-weight: 700;
+}
+
+.docLead {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--doc-ink-2);
+}
+
+.customerStrip {
+  margin-top: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--doc-rule);
+  border-bottom: 1px solid var(--doc-rule);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 20px;
+  font-size: 13px;
+}
+
+.stripLabel {
   font-size: 12px;
   font-weight: 700;
-  width: fit-content;
-  margin-left: auto;
+  letter-spacing: 0.06em;
+  color: var(--doc-muted);
 }
 
-.badgeDraft {
-  background: rgba(148, 163, 184, 0.18);
+.stripName {
+  font-weight: 700;
 }
 
-.badgeSent {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+.stripItem {
+  color: var(--doc-ink-2);
 }
 
-.badgeApproved {
-  background: rgba(22, 163, 74, 0.12);
-  border-color: rgba(22, 163, 74, 0.22);
+.stripItem strong {
+  color: var(--doc-ink);
+  font-weight: 600;
 }
 
-.badgeRejected {
-  background: rgba(220, 38, 38, 0.10);
-  border-color: rgba(220, 38, 38, 0.22);
-}
-
-.badgeSold {
-  background: rgba(124, 58, 237, 0.10);
-  border-color: rgba(124, 58, 237, 0.20);
-}
-
-.section {
+.docH2Row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
   margin-top: 14px;
 }
 
-.sectionTitle {
-  font-size: 13px;
-  font-weight: 800;
-  margin: 0 0 8px;
-  letter-spacing: 0.1px;
-}
-
-.card {
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 12px;
-  background: var(--bg-soft);
-}
-
-.kv {
-  display: grid;
-  grid-template-columns: 140px 1fr;
-  gap: 10px;
-  align-items: baseline;
-}
-
-.k {
-  color: var(--muted);
-}
-
-.vStrong {
+.docH2 {
+  margin: 0;
+  font-family: var(--font-space-grotesk), system-ui, sans-serif;
+  font-size: 16px;
   font-weight: 700;
 }
 
-.tableHeaderRow {
-  background: var(--bg-head);
+.docNote {
+  font-size: 12px;
+  color: var(--doc-ink-2);
 }
 
-.tableWrap {
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  overflow-x: hidden;
-  background: var(--surface);
-}
-
-.table {
+/* .nexa-rental-doc (globals.css) tablo düzenini "auto" yapar; burada sabit sütunlar. */
+.doc .docTable {
   width: 100%;
-  border-collapse: collapse;
-  min-width: 0;
+  margin-top: 8px;
+  border-collapse: separate;
+  border-spacing: 0;
   table-layout: fixed;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
 }
 
-.th,
-.td {
+.doc .docTable th,
+.doc .docTable td {
   text-align: left;
-  padding: 10px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  vertical-align: top;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
 }
 
-.tr {
-  border-top: 1px solid rgba(15, 23, 42, 0.08);
-}
-
-.tr:first-child {
-  border-top: none;
-}
-
-.trSelected {
-  background: color-mix(in srgb, var(--success) 10%, transparent);
-}
-
-.input {
-  width: 150px;
-  border: 1px solid color-mix(in srgb, var(--border) 85%, rgba(15, 23, 42, 0.08));
-  border-radius: 12px;
-  padding: 8px 10px;
-  outline: none;
-  background: var(--surface);
-}
-
-.creditGrid {
-  display: grid;
-  grid-template-columns: 1fr 110px 90px;
-  gap: 8px;
-  align-items: center;
-}
-
-.input:focus {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
-}
-
-.actions {
-  margin-top: 10px;
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.primaryButton {
-  background: #0f172a;
-  color: white;
-  border: 1px solid rgba(15, 23, 42, 0.1);
-  border-radius: 12px;
-  padding: 10px 14px;
+.doc .docTable thead th {
+  overflow-wrap: normal;
+  padding: 0 4px 6px;
+  font-size: 12px;
   font-weight: 700;
-  cursor: pointer;
+  color: var(--doc-ink-2);
+  vertical-align: bottom;
+  border-bottom: 1px solid var(--doc-ink);
 }
 
-.primaryButton:hover {
-  background: #111f3a;
+.doc .docTable tbody td {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--doc-rule);
 }
 
-.primaryButton:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
+.doc .docTable tbody tr:last-child td {
+  border-bottom: 0;
 }
 
-.noPrint {
-  display: initial;
+.doc .docTable .r {
+  text-align: right;
 }
 
-.printOnly {
-  display: none;
+.doc .docTable .first {
+  padding-left: 2px;
 }
 
-.successText {
-  color: #047857;
+.doc .docTable .scope {
+  padding-left: 10px;
+  padding-right: 2px;
+  line-height: 1.35;
+}
+
+.doc .docTable .rowSelected td {
+  background: var(--doc-selected);
+}
+
+.cSira {
+  width: 5%;
+}
+
+.cFirma {
+  width: 11%;
+}
+
+.cArac {
+  width: 25%;
+}
+
+.cDurum {
+  width: 11%;
+}
+
+.cSure {
+  width: 7%;
+}
+
+.cKm {
+  width: 8%;
+}
+
+.cAdet {
+  width: 6%;
+}
+
+.cKira {
+  width: 11%;
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.bold {
+  font-weight: 700;
+}
+
+.semi {
   font-weight: 600;
 }
 
-.errorText {
-  color: #b91c1c;
-  font-weight: 600;
+.sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--doc-ink-2);
+}
+
+.accent {
+  font-weight: 700;
+  color: var(--doc-primary-ink);
+}
+
+.recBadge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--doc-primary);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.emptyRow {
+  padding: 12px 4px !important;
+  color: var(--doc-muted);
 }
 
 .summary {
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 12px;
-  background: var(--surface);
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sumGrid {
   display: grid;
-  gap: 8px;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 10px 16px;
+  font-variant-numeric: tabular-nums;
 }
 
-.summaryRow {
+.sumGridPlain {
+  grid-template-columns: 1fr 1fr;
+}
+
+.sumHighlight {
+  grid-row: span 2;
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.summaryRight {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-
-.iconButton {
-  appearance: none;
-  width: 28px;
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
+  flex-direction: column;
   justify-content: center;
+  gap: 3px;
+  padding: 12px 14px;
   border-radius: 10px;
-  border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
-  color: color-mix(in srgb, var(--foreground) 88%, transparent);
-  cursor: pointer;
+  background: var(--doc-selected);
+  border: 1px solid var(--doc-selected-border);
 }
 
-.iconButton:hover {
-  background: color-mix(in srgb, var(--surface-2) 85%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 22%, var(--border));
-}
-
-.iconButton:disabled {
-  opacity: 0.65;
-  cursor: not-allowed;
-}
-
-.icon {
-  width: 16px;
-  height: 16px;
-  display: block;
-}
-
-.iconButtonSubtle {
-  appearance: none;
-  width: 30px;
-  height: 30px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: color-mix(in srgb, var(--foreground) 58%, transparent);
-  cursor: pointer;
-}
-
-.iconButtonSubtle:hover {
-  color: color-mix(in srgb, var(--foreground) 86%, transparent);
-  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
-  border-color: var(--border);
-}
-
-.summaryEditRow {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding-top: 4px;
-}
-
-.inlineControls {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.inlineInput {
-  width: 120px;
-  border: 1px solid color-mix(in srgb, var(--border) 85%, rgba(15, 23, 42, 0.08));
-  border-radius: 10px;
-  padding: 6px 8px;
-  outline: none;
-  background: var(--surface);
-  text-align: right;
-  font-weight: 700;
-}
-
-.inlineStatus {
-  margin-left: 6px;
+.sumHiLabel {
   font-size: 12px;
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.inlineInput:focus {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
-}
-
-.inlineButton {
-  background: #0f172a;
-  color: white;
-  border: 1px solid rgba(15, 23, 42, 0.1);
-  border-radius: 10px;
-  padding: 6px 10px;
   font-weight: 700;
-  cursor: pointer;
+  color: var(--doc-primary-ink);
 }
 
-.inlineButton:hover {
-  background: #111f3a;
-}
-
-.inlineButtonSecondary {
-  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
-  color: var(--foreground);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 6px 10px;
+.sumHiValue {
+  font-family: var(--font-space-grotesk), system-ui, sans-serif;
+  font-size: 26px;
+  line-height: 1.15;
   font-weight: 700;
-  cursor: pointer;
+  letter-spacing: -0.01em;
 }
 
-.inlineButton:disabled,
-.inlineButtonSecondary:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
+.sumHiSub {
+  font-size: 12px;
+  color: var(--doc-ink-2);
 }
 
-.summaryHighlight {
+.sumItem {
   display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+}
+
+.sumLabel {
+  font-size: 12px;
+  color: var(--doc-ink-2);
+}
+
+.sumValue {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.sumText {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.infoNote {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.infoNote p {
+  margin: 0;
+}
+
+.infoTitle {
+  margin: 0 0 2px;
+  font-family: var(--font-space-grotesk), system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.grow {
+  flex: 1 0 18px;
+}
+
+.docFooter {
+  padding-top: 8px;
+  border-top: 1px solid var(--doc-rule);
+  display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(250, 204, 21, 0.28);
-  font-weight: 900;
-}
-
-.note {
-  margin-top: 12px;
+  gap: 4px 16px;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--doc-ink-2);
+  font-variant-numeric: tabular-nums;
 }
 
-.hrTop {
-  border-top: 1px solid var(--border);
-  padding-top: 12px;
+/* ---------- Dar panel (telefon, uygulamanın mobil modu) ---------- */
+
+@container panel (max-width: 640px) {
+  .toolbar > * {
+    flex: 1 1 auto;
+  }
+
+  .kpis2.kpis2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .kpis2.kpis2 > * {
+    padding: 12px 14px;
+  }
+
+  .kpis2 .kpiNum {
+    font-size: 22px;
+  }
+
+  .dateField {
+    width: 100%;
+  }
+
+  .docStage {
+    padding: 12px;
+  }
+
+  .doc {
+    box-shadow: 0 4px 14px rgba(11, 19, 36, 0.12);
+  }
 }
 
-.paragraphs {
-  margin-top: 8px;
-  font-size: 12px;
-  line-height: 1.55;
-  color: color-mix(in srgb, var(--foreground) 88%, transparent);
-  display: grid;
-  gap: 10px;
-}
+/* ---------- Yazdırma ---------- */
 
 @media print {
-  .doc {
-    /* Scale whole offer to fit a single A4 page when --nexa-print-scale is set. */
-    zoom: var(--nexa-print-scale, 1);
-  }
-
-  .th,
-  .td {
-    white-space: normal !important;
-    overflow: visible !important;
-    text-overflow: clip !important;
-  }
-
-  .header,
-  .section,
-  .card,
-  .tableWrap {
-    break-inside: avoid;
-    page-break-inside: avoid;
-  }
-
-  .actions,
-  .primaryButton,
   .noPrint {
     display: none !important;
   }
 
-  .printOnly {
-    display: inline !important;
+  .root {
+    display: block !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
   }
 
-  .tableWrap {
-    overflow: visible;
+  .docStage {
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: none !important;
+    overflow: visible !important;
   }
 
-  .table {
-    min-width: 0;
-    table-layout: auto;
+  .doc {
+    /* Kâğıdın kenar boşluğu @page'den gelir; ekrandaki A4 çerçevesi kalkar. */
+    width: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    /* ?onepage=1 ile yazdırırken tek sayfaya sığdırma ölçeği. */
+    zoom: var(--nexa-print-scale, 1);
   }
 
-  .input {
-    border: none;
-    padding: 0;
-    border-radius: 0;
-    width: auto;
-    box-shadow: none;
+  .grow {
+    flex: none;
+    height: 14px;
   }
+
+  .doc .docTable tbody tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .doc .summary,
+  .doc .infoNote,
+  .doc .docHeader {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .docH2Row,
+  .infoTitle {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+}
+
+/* ?onepage=1 ölçümü ekran modunda yapılır: ölçülen belge kâğıttaki gibi olsun. */
+:global(html.nexa-print-layout) .doc {
+  width: 718px;
+  min-height: 0;
+  padding: 0;
+  box-shadow: none;
 }

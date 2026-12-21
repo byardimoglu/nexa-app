@@ -1,0 +1,334 @@
+/*
+ * "Kirala mı, al mı?" sonuç parçaları: koyu sonuç kartı, KSO ölçeği, döküm tabloları.
+ * Hem hesaplama penceresinde (ön izleme) hem rapor sayfasında kullanılır.
+ * Taslak: "Panel: Kirala mı, al mı?" (KiralaAl).
+ */
+
+.hero {
+  --h-bg: #0b1324;
+  --h-fg: #ffffff;
+  --h-text: #d5dde8;
+  --h-muted: #b8c4d6;
+  --h-kicker: #8fa0b8;
+  --h-zone: #3a4f7a;
+  --h-mid: #2a3550;
+  --h-border: transparent;
+
+  background: var(--h-bg);
+  color: var(--h-fg);
+  border: 1px solid var(--h-border);
+  border-radius: 16px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+:global(:root[data-theme="dark"]) .hero {
+  --h-bg: #16223a;
+  --h-border: rgba(229, 233, 240, 0.18);
+  --h-zone: #3a4f7a;
+  --h-mid: #24304a;
+}
+
+.heroTop {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.heroTitleBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kicker {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--h-kicker);
+}
+
+.verdict {
+  margin: 0;
+  font-family: var(--font-space-grotesk), system-ui, sans-serif;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+
+.ksoBox {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ksoLabel {
+  font-size: 12px;
+  color: var(--h-muted);
+}
+
+.ksoValue {
+  font-family: var(--font-space-grotesk), system-ui, sans-serif;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.summary {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--h-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.verdictText {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--h-muted);
+}
+
+.scale {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.track {
+  position: relative;
+  height: 12px;
+  display: flex;
+  gap: 2px;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.zone {
+  width: 40%;
+  background: var(--h-zone);
+}
+
+.zone:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.zoneMid {
+  width: 20%;
+  background: var(--h-mid);
+}
+
+.zoneLast {
+  border-radius: 0 6px 6px 0;
+}
+
+.marker {
+  position: absolute;
+  top: -5px;
+  width: 4px;
+  height: 22px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: var(--h-fg);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 10px;
+  font-size: 12px;
+  color: var(--h-muted);
+}
+
+/* Döküm tabloları. */
+.breakdowns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.breakdown {
+  flex: 1 1 400px;
+  min-width: 0;
+  background: var(--p-surface);
+  border: 1px solid var(--p-border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.breakdownTitle {
+  margin: 0;
+  padding: 18px 20px 12px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.dTable {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dTable thead th {
+  padding: 9px 20px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--p-muted);
+  background: var(--p-head-bg);
+  text-align: left;
+  border-bottom: 1px solid var(--p-border);
+}
+
+.dTable thead th:last-child {
+  text-align: right;
+}
+
+.dTable tbody th,
+.dTable tbody td {
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--p-border);
+  vertical-align: middle;
+}
+
+.dTable tbody th {
+  font-weight: 500;
+  text-align: left;
+}
+
+.dTable tbody td {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dTable tbody tr:last-child th,
+.dTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.rowSub th {
+  color: var(--p-text-2);
+}
+
+.rowHl th,
+.rowHl td {
+  background: var(--lb-hl, #f1f5ff);
+  font-weight: 700;
+}
+
+:global(:root[data-theme="dark"]) .rowHl {
+  --lb-hl: rgba(77, 116, 240, 0.14);
+}
+
+.rowStrong th,
+.rowStrong td {
+  font-weight: 700;
+}
+
+.breakFoot {
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--p-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.coverOk,
+.coverWarn {
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.coverOk {
+  background: var(--p-info-bg);
+  color: var(--p-info-fg);
+  font-weight: 600;
+}
+
+.coverWarn {
+  background: var(--p-warn-bg);
+  border: 1px solid var(--p-warn-border);
+  color: var(--p-warn-text);
+}
+
+.summaryText {
+  margin: 0;
+  white-space: pre-line;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--p-text-2);
+}
+
+@container panel (max-width: 640px) {
+  .hero {
+    padding: 16px;
+    gap: 12px;
+  }
+
+  .verdict,
+  .ksoValue {
+    font-size: 24px;
+  }
+
+  .ksoBox {
+    align-items: flex-start;
+  }
+
+  .breakdownTitle {
+    padding: 14px 14px 10px;
+    font-size: 17px;
+  }
+
+  .dTable {
+    font-size: 13.5px;
+  }
+
+  .dTable thead th,
+  .dTable tbody th,
+  .dTable tbody td {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .dTable tbody td {
+    white-space: normal;
+  }
+
+  .breakFoot {
+    padding: 12px 14px 14px;
+  }
+}
+
+/* Kâğıtta koyu kart mürekkep yer ve arka plan basılmayabilir: açık renge çevrilir. */
+@media print {
+  .hero {
+    --h-bg: #ffffff !important;
+    --h-fg: #0b1324 !important;
+    --h-text: #33415c !important;
+    --h-muted: #5b6b82 !important;
+    --h-kicker: #5b6b82 !important;
+    --h-zone: #c9d3e1 !important;
+    --h-mid: #e3e8ef !important;
+    --h-border: #c9d3e1 !important;
+  }
+
+  .hero,
+  .breakdown {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

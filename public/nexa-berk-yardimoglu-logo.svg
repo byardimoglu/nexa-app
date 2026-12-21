@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg width="1200" height="400" viewBox="0 0 1200 400" xmlns="http://www.w3.org/2000/svg">
+<!-- viewBox is cropped to the artwork. The canvas used to be 1200x400 while the
+     drawing only occupied x 200-822, y 98-301, so every consumer that sizes this
+     file by a box (object-fit: contain, or height + width:auto) rendered the logo
+     at about a quarter of the space it was given. Coordinates inside are untouched. -->
+<svg width="642" height="224" viewBox="190 88 642 224" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
       <stop offset="0%" stop-color="#1fb6ff"/>

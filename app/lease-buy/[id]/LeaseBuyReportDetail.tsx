@@ -3,7 +3,19 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import ui from "@/app/_components/panelUi.module.css";
 import type { LeaseBuyInputs, LeaseBuyResult } from "@/lib/leaseBuy/calc";
+
+import {
+  BreakdownTable,
+  capitalBasisLabel,
+  formatMoney,
+  formatPercent,
+  ResultHero,
+  ResultKpis,
+  resultStyles,
+  type BreakdownRow,
+} from "../_components/LeaseBuyResult";
 import styles from "./LeaseBuyReportDetail.module.css";
 
 type ReportRow = {
@@ -28,21 +40,19 @@ function formatDateTime(value: unknown): string {
   return d.toLocaleString("tr-TR");
 }
 
-function tryFormatMoney(value: unknown): string {
-  const n = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(n)) return "-";
-  return new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(n) + "₺";
-}
-
-function tryFormatPercent(value: unknown): string {
-  const n = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(n)) return "-";
-  return `%${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 }).format(n)}`;
+/** Düşülen kalemler: "− 1.234 ₺". */
+function minus(value: unknown): string {
+  const text = formatMoney(value);
+  return text === "—" || text === "0 ₺" ? text : `− ${text}`;
 }
 
 function toSafeAsciiSlug(value: string): string {
   return (value || "")
     .trim()
+    // Dotless ı has no combining mark for NFD to strip, so without this it fell
+    // through to the non-alphanumeric rule and turned "Yıldız" into "Y_ld_z".
+    .replace(/ı/g, "i")
+    .replace(/İ/g, "I")
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")
     .replace(/[^a-zA-Z0-9]+/g, "_")
@@ -105,18 +115,11 @@ export function LeaseBuyReportDetail(props: {
   const header = useMemo(() => {
     if (state.status !== "success") return null;
     const r = state.report;
-    const kso = r?.results?.kso?.kso;
-    const rec = r?.results?.kso?.recommended;
-    const recLabel = rec === "SATIN_ALMA" ? "SATIN ALMA" : rec === "KIRALAMA" ? "KİRALAMA" : "KARARSIZ / NÖTR";
-
     return {
       reportNo: r.report_no,
       createdAt: formatDateTime(r.created_at),
       vehicle: r.vehicle_label || r.vehicle_id || "-",
       count: r.vehicle_count,
-      kso: typeof kso === "number" && Number.isFinite(kso) ? kso.toFixed(2) : "-",
-      verdictText: String(r?.results?.kso?.verdictText ?? ""),
-      recLabel,
     };
   }, [state]);
 
@@ -229,198 +232,161 @@ export function LeaseBuyReportDetail(props: {
     }, 350);
 
     return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.autoPrint, props.onePage, state.status]);
 
-  if (state.status === "loading") return <p>Loading…</p>;
-  if (state.status === "error") return <p style={{ color: "#b91c1c" }}>{state.message}</p>;
+  const backLink = (
+    <Link className={`${styles.back} ${styles.noPrint}`} href="/lease-buy">
+      <span aria-hidden="true">←</span> Tüm raporlar
+    </Link>
+  );
+
+  if (state.status === "loading") {
+    return (
+      <main className={`${ui.page} ${styles.page}`}>
+        {backLink}
+        <p className={ui.note}>Rapor yükleniyor…</p>
+      </main>
+    );
+  }
+
+  if (state.status === "error") {
+    return (
+      <main className={`${ui.page} ${styles.page}`}>
+        {backLink}
+        <div className={ui.warnBox} role="alert">
+          <strong>Rapor yüklenemedi.</strong> {state.message}
+        </div>
+      </main>
+    );
+  }
 
   const inputs = state.report.inputs;
   const results = state.report.results;
+  const buy = inputs?.buy;
+  const lease = inputs?.lease;
+  const alt = inputs?.altInvestment;
+  const covers = results?.leaseStrategy?.canInvestmentIncomeCoverLease;
+
+  const buyRows: BreakdownRow[] = [
+    { label: "Araç birim fiyatı", value: formatMoney(buy?.unitPrice) },
+    { label: "Adet", value: String(buy?.vehicleCount ?? header?.count ?? "—") },
+    { label: "Peşinat", value: formatMoney(buy?.downPayment) },
+    { label: "Kredi tutarı", value: formatMoney(buy?.creditAmount) },
+    {
+      label: "Kredi vadesi · faiz (yıllık)",
+      value: `${buy?.termMonths ?? "—"} ay · ${formatPercent(buy?.interestRatePercent)}`,
+      tone: "sub",
+    },
+    { label: "Aylık taksit", value: formatMoney(results?.buy?.monthlyPayment) },
+    { label: "Toplam kredi geri ödemesi", value: formatMoney(results?.buy?.totalLoanRepayment) },
+    {
+      label: "Yıllık değer kaybı · satış",
+      value: `${formatPercent(buy?.annualDepreciationPercent)} · ${buy?.saleAfterMonths ?? "—"}. ay`,
+      tone: "sub",
+    },
+    { label: "Tahmini satış bedeli (dönem sonu)", value: minus(results?.buy?.estimatedSalePrice) },
+    { label: "Net satın alma maliyeti", value: formatMoney(results?.buy?.netBuyCost), tone: "hl" },
+    { label: "Alternatif yatırım getirisi", value: minus(results?.buy?.investmentReturn) },
+    { label: "Gerçek satın alma maliyeti", value: formatMoney(results?.buy?.realBuyCost), tone: "strong" },
+  ];
+
+  const leaseRows: BreakdownRow[] = [
+    { label: "Aylık kira", value: formatMoney(lease?.monthlyLease) },
+    { label: "Kira süresi", value: `${lease?.termMonths ?? "—"} ay` },
+    { label: "İlk ödeme", value: formatMoney(lease?.upfrontPayment) },
+    { label: "Toplam kira ödemeleri", value: formatMoney(results?.lease?.totalLeasePayments) },
+    { label: "Vergi avantajı (toplam)", value: minus(lease?.taxAdvantageTotal ?? 0) },
+    { label: "Net kiralama maliyeti", value: formatMoney(results?.lease?.netLeaseCost), tone: "hl" },
+    {
+      label: `Yatırıma giden para (${capitalBasisLabel(alt?.capitalBasis).toLocaleLowerCase("tr-TR")})`,
+      value: formatMoney(results?.leaseStrategy?.capitalBase),
+    },
+    {
+      label: "Getiri oranı",
+      value: `${formatPercent(alt?.ratePercent)} ${alt?.rateMode === "monthly" ? "aylık" : "yıllık"}`,
+      tone: "sub",
+    },
+    { label: "Dönem sonu yatırım değeri", value: formatMoney(results?.leaseStrategy?.futureValueAtLeaseEnd) },
+    { label: "Dönem sonu yatırım kazancı", value: minus(results?.leaseStrategy?.investmentGainAtLeaseEnd) },
+    {
+      label: "Yatırım sonrası kira maliyeti",
+      value: formatMoney(results?.leaseStrategy?.netLeaseCostAfterInvestment),
+      tone: "strong",
+    },
+  ];
 
   return (
-    <div style={{ display: "grid", gap: 14 }}>
-      <div className={styles.noPrint} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <Link className="nexa-nav-link" href="/lease-buy">
-          ← Liste
-        </Link>
+    <main className={`${ui.page} ${styles.page}`}>
+      {backLink}
 
-        <div style={{ marginLeft: "auto", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <div style={{ color: "var(--muted)", fontSize: 12 }}>Rapor</div>
-            <div style={{ fontWeight: 900 }}>{header?.reportNo}</div>
+      <div ref={printRef} className={styles.doc}>
+        <div className={ui.head}>
+          <div className={ui.titleBox}>
+            <h1 className={ui.h1}>Kirala mı, al mı?</h1>
+            <div className={styles.metaLine}>
+              <span>
+                Rapor <strong>{header?.reportNo}</strong>
+              </span>
+              <span>{header?.createdAt}</span>
+              <span>
+                <strong>{header?.vehicle}</strong> · {header?.count} adet
+              </span>
+            </div>
           </div>
-
-          <div className={styles.actions}>
-            <button type="button" className="nexa-nav-link" onClick={() => void onPrint(false)}>
-              PDF İndir
+          <div className={`${styles.actions} ${styles.noPrint}`}>
+            <button type="button" className={`${ui.btn} ${ui.btnSecondary}`} onClick={() => void onPrint(false)}>
+              <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M8 2v8M4.5 6.5L8 10l3.5-3.5M2.5 13.5h11" />
+              </svg>
+              PDF indir
             </button>
-            <button type="button" className="nexa-nav-link" onClick={() => void onPrint(true)}>
-              Tek Sayfa PDF
+            <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => void onPrint(true)}>
+              Tek sayfa PDF
             </button>
           </div>
         </div>
-      </div>
 
-      <div ref={printRef} className={styles.doc} style={{ display: "grid", gap: 14 }}>
-        <section
-          className={styles.avoidBreak}
-          style={{
-            border: "1px solid var(--border)",
-            borderRadius: 16,
-            padding: 14,
-            background: "var(--surface)",
-            boxShadow: "0 10px 30px rgba(15,23,42,0.08)",
-          }}
-        >
-          <div style={{ display: "flex", gap: 12, alignItems: "baseline", flexWrap: "wrap" }}>
-            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 950 }}>Kiralama / Satın Alma Analizi</h2>
-            <div style={{ marginLeft: "auto", color: "var(--muted)", fontSize: 12 }}>{header?.createdAt}</div>
-          </div>
-
-          <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", color: "var(--muted)" }}>
-              <div>
-                <span style={{ fontWeight: 800, color: "var(--foreground)" }}>Araç:</span> {header?.vehicle}
-              </div>
-              <div>
-                <span style={{ fontWeight: 800, color: "var(--foreground)" }}>Adet:</span> {header?.count}
-              </div>
-            </div>
-
-            <div
-              className={styles.avoidBreak}
-              style={{
-                marginTop: 6,
-                border: "1px solid var(--border)",
-                borderRadius: 14,
-                background:
-                  "linear-gradient(180deg, var(--surface) 0%, color-mix(in srgb, var(--accent) 6%, var(--surface)) 100%)",
-                padding: 12,
-              }}
-            >
-              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                <div style={{ fontWeight: 950, fontSize: 16 }}>KSO: {header?.kso}</div>
-                <div
-                  style={{
-                    padding: "6px 10px",
-                    borderRadius: 999,
-                    border: "1px solid var(--border)",
-                    background: "var(--surface)",
-                    fontWeight: 900,
-                  }}
-                >
-                  {header?.recLabel}
-                </div>
-                <div style={{ color: "var(--muted)", fontSize: 12 }}>{header?.verdictText}</div>
-              </div>
-
-              <div style={{ marginTop: 10, whiteSpace: "pre-line", color: "var(--muted)", fontSize: 13 }}>
-                {results?.executiveSummary}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-          <section
-            className={styles.avoidBreak}
-            style={{ border: "1px solid var(--border)", borderRadius: 16, padding: 14, background: "var(--surface)" }}
-          >
-            <div style={{ fontWeight: 950, marginBottom: 10 }}>SATIN ALMA</div>
-
-            <div style={{ display: "grid", gap: 6, color: "var(--muted)" }}>
-              <div>
-                Birim fiyat:{" "}
-                <span style={{ color: "var(--foreground)", fontWeight: 800 }}>{tryFormatMoney(inputs.buy.unitPrice)}</span>
-              </div>
-              <div>
-                Peşinat:{" "}
-                <span style={{ color: "var(--foreground)", fontWeight: 800 }}>{tryFormatMoney(inputs.buy.downPayment)}</span>
-              </div>
-              <div>
-                Kredi:{" "}
-                <span style={{ color: "var(--foreground)", fontWeight: 800 }}>{tryFormatMoney(inputs.buy.creditAmount)}</span>
-              </div>
-              <div>
-                Vade:{" "}
-                <span style={{ color: "var(--foreground)", fontWeight: 800 }}>{inputs.buy.termMonths} ay</span> — Faiz:{" "}
-                <span style={{ color: "var(--foreground)", fontWeight: 800 }}>{tryFormatPercent(inputs.buy.interestRatePercent)}</span>
-              </div>
-              <div>
-                Değer kaybı:{" "}
-                <span style={{ color: "var(--foreground)", fontWeight: 800 }}>{tryFormatPercent(inputs.buy.annualDepreciationPercent)}</span> — Satış:{" "}
-                <span style={{ color: "var(--foreground)", fontWeight: 800 }}>{inputs.buy.saleAfterMonths} ay</span>
-              </div>
-            </div>
-
-            <div style={{ marginTop: 12, borderTop: "1px solid rgba(15,23,42,0.08)", paddingTop: 12, display: "grid", gap: 8 }}>
-              <div>
-                Aylık taksit: <b>{tryFormatMoney(results?.buy?.monthlyPayment)}</b>
-              </div>
-              <div>
-                Toplam kredi geri ödeme: <b>{tryFormatMoney(results?.buy?.totalLoanRepayment)}</b>
-              </div>
-              <div>
-                Tahmini satış bedeli: <b>{tryFormatMoney(results?.buy?.estimatedSalePrice)}</b>
-              </div>
-              <div>
-                Net satın alma maliyeti: <b>{tryFormatMoney(results?.buy?.netBuyCost)}</b>
-              </div>
-              <div>
-                Fırsat getirisi: <b>{tryFormatMoney(results?.buy?.investmentReturn)}</b>
-              </div>
-              <div>
-                Gerçek satın alma maliyeti: <b>{tryFormatMoney(results?.buy?.realBuyCost)}</b>
-              </div>
-            </div>
-          </section>
-
-          <section
-            className={styles.avoidBreak}
-            style={{ border: "1px solid var(--border)", borderRadius: 16, padding: 14, background: "var(--surface)" }}
-          >
-            <div style={{ fontWeight: 950, marginBottom: 10 }}>KİRALAMA</div>
-
-            <div style={{ display: "grid", gap: 6, color: "var(--muted)" }}>
-              <div>
-                Aylık kira:{" "}
-                <span style={{ color: "var(--foreground)", fontWeight: 800 }}>{tryFormatMoney(inputs.lease.monthlyLease)}</span>
-              </div>
-              <div>
-                Süre: <span style={{ color: "var(--foreground)", fontWeight: 800 }}>{inputs.lease.termMonths} ay</span>
-              </div>
-              <div>
-                İlk ödeme:{" "}
-                <span style={{ color: "var(--foreground)", fontWeight: 800 }}>{tryFormatMoney(inputs.lease.upfrontPayment)}</span>
-              </div>
-              <div>
-                Vergi avantajı (toplam):{" "}
-                <span style={{ color: "var(--foreground)", fontWeight: 800 }}>{tryFormatMoney(inputs.lease.taxAdvantageTotal ?? 0)}</span>
-              </div>
-              {inputs.lease.includedServices ? (
-                <div>
-                  Dahil hizmetler:{" "}
-                  <span style={{ color: "var(--foreground)", fontWeight: 700 }}>{inputs.lease.includedServices}</span>
-                </div>
-              ) : null}
-            </div>
-
-            <div style={{ marginTop: 12, borderTop: "1px solid rgba(15,23,42,0.08)", paddingTop: 12, display: "grid", gap: 8 }}>
-              <div>
-                Toplam kira ödemeleri: <b>{tryFormatMoney(results?.lease?.totalLeasePayments)}</b>
-              </div>
-              <div>
-                Net kiralama maliyeti: <b>{tryFormatMoney(results?.lease?.netLeaseCost)}</b>
-              </div>
-            </div>
-
-            <div style={{ marginTop: 12, borderTop: "1px solid rgba(15,23,42,0.08)", paddingTop: 12, color: "var(--muted)", fontSize: 12 }}>
-              Fırsat maliyeti baz: <b>{inputs.altInvestment.capitalBasis}</b> — Getiri:{" "}
-              <b>{tryFormatPercent(inputs.altInvestment.ratePercent)}</b> ({inputs.altInvestment.rateMode})
-            </div>
-          </section>
+        <div className={styles.avoidBreak}>
+          <ResultHero
+            results={results ?? {}}
+            saleAfterMonths={buy?.saleAfterMonths}
+            leaseTermMonths={lease?.termMonths}
+            titleId="lb-report-verdict"
+          />
         </div>
+
+        <div className={styles.avoidBreak}>
+          <ResultKpis results={results ?? {}} capitalBasis={alt?.capitalBasis} />
+        </div>
+
+        <div className={resultStyles.breakdowns}>
+          <BreakdownTable id="lb-buy-title" title="Satın alma dökümü" rows={buyRows} />
+          <BreakdownTable id="lb-lease-title" title="Kiralama dökümü" rows={leaseRows}>
+            {lease?.includedServices ? (
+              <span className={ui.cardText}>
+                <strong>Dahil hizmetler:</strong> {lease.includedServices}
+              </span>
+            ) : null}
+            {covers == null ? null : (
+              <div className={covers ? resultStyles.coverOk : resultStyles.coverWarn}>
+                {covers
+                  ? "Tahmini yatırım getirisi aylık kira ödemesini karşılayabilecek seviyededir."
+                  : "Tahmini yatırım getirisi aylık kira ödemesini tek başına tam karşılamamaktadır; ek nakit desteği gerekir."}
+              </div>
+            )}
+          </BreakdownTable>
+        </div>
+
+        {results?.executiveSummary ? (
+          <section className={`${ui.section} ${styles.avoidBreak}`} aria-labelledby="lb-summary-title">
+            <h2 id="lb-summary-title" className={ui.h2}>
+              Yönetici özeti
+            </h2>
+            <p className={resultStyles.summaryText}>{results.executiveSummary}</p>
+          </section>
+        ) : null}
       </div>
-    </div>
+    </main>
   );
 }

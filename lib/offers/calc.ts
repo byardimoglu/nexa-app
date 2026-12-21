@@ -60,12 +60,14 @@ export function calcOffer(input: OfferCalcInput): OfferCalcResult {
     // Rule:
     // - If reference price exists (explicit or customer price), consultancy = 20% of (reference - min).
     // - If reference price does not exist, consultancy = 20% of (max - min).
+    // Ücret hiçbir koşulda negatif olamaz: referans fiyat en uygun bayi
+    // fiyatının altındaysa avantaj yoktur, dolayısıyla ücret de sıfırdır.
     if (!hasReferencePrice) {
-      return Math.round((maxDealerPrice - minDealerPrice) * 0.2);
+      return Math.max(0, Math.round((maxDealerPrice - minDealerPrice) * 0.2));
     }
 
     if (typeof referencePrice !== "number") return undefined;
-    return Math.round((referencePrice - minDealerPrice) * 0.2);
+    return Math.max(0, Math.round((referencePrice - minDealerPrice) * 0.2));
   })();
 
   const consultancyTotal =

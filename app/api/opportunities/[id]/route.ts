@@ -17,6 +17,18 @@ function toNumber(value: unknown): number | undefined {
   return undefined;
 }
 
+function isMissingOpportunitiesSchema(message: string): boolean {
+  const m = message || "";
+  return (
+    /Could not find the table 'public\.opportunities'|Could not find the table "public\.opportunities"/i.test(m) ||
+    /schema cache/i.test(m)
+  );
+}
+
+function migrationMessage(): string {
+  return "Veritabanı güncellemesi gerekli: Supabase SQL Editor'da scripts/sql/opportunities.sql çalıştırın ve 30-60sn sonra tekrar deneyin.";
+}
+
 type UpdateBody = {
   deal_date?: string;
   vehicle_id?: string;
@@ -26,6 +38,7 @@ type UpdateBody = {
   dealer_price?: number | string;
   list_price?: number | string | null;
   note?: string | null;
+  model_year?: number | null; // Added model_year to UpdateBody
 };
 
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -72,6 +85,19 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   }
 
   if (typeof body.note === "string") patch.note = body.note;
+  
+  // Optional explicit model year for the opportunity
+  if (Object.prototype.hasOwnProperty.call(body as any, "model_year")) {
+    const raw = (body as any).model_year;
+    if (raw === null) {
+      patch.model_year = null;
+    } else {
+      const my = toNumber(raw);
+      if (my !== undefined) {
+        patch.model_year = my;
+      }
+    }
+  }
 
   if (Object.keys(patch).length === 0) {
     return NextResponse.json(
@@ -83,8 +109,9 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   const res = await supabase.from("opportunities").update(patch).eq("id", id).select("*").limit(1).single();
 
   if (res.error) {
+    const msg = res.error.message;
     return NextResponse.json(
-      { ok: false, error: res.error.message, latencyMs: Date.now() - startedAt },
+      { ok: false, error: isMissingOpportunitiesSchema(msg) ? migrationMessage() : msg, latencyMs: Date.now() - startedAt },
       { status: 500 },
     );
   }
@@ -106,8 +133,9 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
 
   const res = await supabase.from("opportunities").delete().eq("id", id).select("id");
   if (res.error) {
+    const msg = res.error.message;
     return NextResponse.json(
-      { ok: false, error: res.error.message, latencyMs: Date.now() - startedAt },
+      { ok: false, error: isMissingOpportunitiesSchema(msg) ? migrationMessage() : msg, latencyMs: Date.now() - startedAt },
       { status: 500 },
     );
   }

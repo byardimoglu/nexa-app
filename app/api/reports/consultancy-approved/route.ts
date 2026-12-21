@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+import { parseApprovedSelection } from "@/lib/offers/groups";
+import { isMissingApprovedVehiclesColumn } from "@/lib/offers/server";
 import { createSupabaseClient } from "@/lib/supabase/client";
 
 function clampInt(value: string | null, fallback: number, min: number, max: number) {
@@ -27,14 +29,25 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const limit = clampInt(url.searchParams.get("limit"), 2000, 1, 5000);
 
-  const offersRes = await supabase
-    .from("offers")
-    .select(
-      "id, offer_no, created_at, offer_date, approved_date, status, consultancy_total, vehicle_count, customer_id, vehicle_id",
-    )
-    .eq("status", "approved")
-    .order("created_at", { ascending: false })
-    .limit(limit);
+  const BASE_COLUMNS =
+    "id, offer_no, created_at, offer_date, approved_date, status, consultancy_total, vehicle_count, customer_id, vehicle_id";
+  const WITH_APPROVAL = `${BASE_COLUMNS}, approved_vehicles, approved_consultancy_total, approved_vehicle_count`;
+
+  async function selectApprovedOffers(columns: string) {
+    return supabase
+      .from("offers")
+      .select(columns)
+      .eq("status", "approved")
+      .order("created_at", { ascending: false })
+      .limit(limit);
+  }
+
+  let offersRes = await selectApprovedOffers(WITH_APPROVAL);
+
+  // Kısmi onay migration'ı çalıştırılmadıysa rapor boş dönmesin.
+  if (offersRes.error && isMissingApprovedVehiclesColumn(offersRes.error.message)) {
+    offersRes = await selectApprovedOffers(BASE_COLUMNS);
+  }
 
   if (offersRes.error) {
     return NextResponse.json(
@@ -43,14 +56,21 @@ export async function GET(req: Request) {
     );
   }
 
-  const offers = offersRes.data ?? [];
+  const offers = (offersRes.data ?? []) as unknown as Array<Record<string, unknown>>;
 
   const customerIds = Array.from(
     new Set(offers.map((o) => getString(o, "customer_id")).filter((v): v is string => Boolean(v))),
   );
 
+  // Başlıktaki araç teklifin EN UCUZ grubudur, müşterinin aldığı araç değil.
+  // Rapor onaylanan aracı göstereceği için onların id'lerini de çözmeliyiz.
   const vehicleIds = Array.from(
-    new Set(offers.map((o) => getString(o, "vehicle_id")).filter((v): v is string => Boolean(v))),
+    new Set(
+      offers.flatMap((o) => [
+        getString(o, "vehicle_id"),
+        ...(parseApprovedSelection(o.approved_vehicles) ?? []).map((entry) => entry.vehicle_id),
+      ]).filter((v): v is string => Boolean(v)),
+    ),
   );
 
   let customers: unknown[] = [];
@@ -92,14 +112,47 @@ export async function GET(req: Request) {
   const enriched = offers.map((o) => {
     const customerId = getString(o, "customer_id");
     const vehicleId = getString(o, "vehicle_id");
+
+    // Müşteri teklifteki araçlardan yalnızca bir kısmını almış olabilir. Bu rapor
+    // gerçekleşen danışmanlık gelirini gösterir, teklifin tamamını değil. Seçim
+    // kaydedilmemişse (approved_vehicles null) teklifin tamamı alınmış sayılır.
+    const selection = parseApprovedSelection(o.approved_vehicles);
+    const hasSelection = selection !== null;
+    const offerConsultancy = getNumber(o, "consultancy_total") ?? 0;
+    const offerVehicleCount = getNumber(o, "vehicle_count") ?? 0;
+
+    const effectiveConsultancy = hasSelection
+      ? getNumber(o, "approved_consultancy_total") ?? offerConsultancy
+      : offerConsultancy;
+    const effectiveVehicleCount = hasSelection
+      ? getNumber(o, "approved_vehicle_count") ?? offerVehicleCount
+      : offerVehicleCount;
+
     return {
       ...o,
       customer: customerId ? customersById.get(customerId) ?? null : null,
       vehicle: vehicleId ? vehiclesById.get(vehicleId) ?? null : null,
+      /** Gerçekleşen tutar/adet: rapor bu alanları gösterir. */
+      effective_consultancy_total: effectiveConsultancy,
+      effective_vehicle_count: effectiveVehicleCount,
+      /** Teklifin tamamı alınmadıysa arayüz bunu ayrıca belirtir. */
+      is_partially_approved: hasSelection && effectiveVehicleCount < offerVehicleCount,
+      /** Müşterinin aldığı araçlar; rapor "Araç" sütununda bunları gösterir. */
+      approved_vehicle_rows:
+        selection === null
+          ? null
+          : selection.map((entry) => ({
+              vehicle_id: entry.vehicle_id,
+              count: entry.count,
+              vehicle: vehiclesById.get(entry.vehicle_id) ?? null,
+            })),
     };
   });
 
-  const consultancyTotal = enriched.reduce((acc, r) => acc + (getNumber(r, "consultancy_total") ?? 0), 0);
+  const consultancyTotal = enriched.reduce(
+    (acc, r) => acc + (getNumber(r, "effective_consultancy_total") ?? 0),
+    0,
+  );
 
   return NextResponse.json({
     ok: true,

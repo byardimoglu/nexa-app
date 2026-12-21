@@ -37,8 +37,10 @@
 			"command": "powershell.exe",
 			"args": [
 				"-NoProfile",
-				"-Command",
-				"$ErrorActionPreference='Stop'; Invoke-RestMethod -Method Get -Uri 'http://localhost:3000/api/health/supabase' -TimeoutSec 30 | ConvertTo-Json -Depth 20"
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"scripts/api-health-supabase.ps1"
 			],
 			"isBackground": false,
 			"problemMatcher": []
@@ -46,10 +48,13 @@
 		{
 			"label": "api:ping",
 			"type": "shell",
-			"command": "cmd.exe",
+			"command": "powershell.exe",
 			"args": [
-				"/c",
-				"curl -s http://localhost:3000/api/vehicles?limit=1"
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"scripts/api-ping-vehicles.ps1"
 			],
 			"isBackground": false,
 			"problemMatcher": []
@@ -97,8 +102,10 @@
 			"command": "powershell.exe",
 			"args": [
 				"-NoProfile",
-				"-Command",
-				"Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -match 'next\\s+dev' } | Select-Object ProcessId,CommandLine | Format-List | Out-String -Width 400"
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"scripts/list-next-processes.ps1"
 			],
 			"isBackground": false,
 			"problemMatcher": []

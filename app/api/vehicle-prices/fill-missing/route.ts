@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { fetchHtml } from "@/lib/sifiraracal/fetch";
-import { parseBrandModelsPage } from "@/lib/sifiraracal/parse";
 import { parseBrandPriceListPage } from "@/lib/sifiraracal/priceList";
 import { normalizeKey, slugifyTr } from "@/lib/sifiraracal/text";
 
@@ -111,21 +110,21 @@ function makeVehicleKeyLoose(v: VehicleRow) {
   return [brand, model, pkg, fuel, trans].join("|");
 }
 
+// The price list carries no model year, so an entry is first tried against the current
+// year and then, by makeEntryKeyLoose, against every year we hold for the package.
 function makeEntryKey(args: {
   brand: string;
   model: string;
-  modelYear: number | null;
   fallbackYear: number;
   packageName: string;
   fuel: string | null;
   transmission: string | null;
 }) {
-  const { brand, model, modelYear, fallbackYear, packageName, fuel, transmission } = args;
-  const yearValue = modelYear ?? fallbackYear;
+  const { brand, model, fallbackYear, packageName, fuel, transmission } = args;
   return [
     normalizeKey(brand),
     normalizeKey(model),
-    String(yearValue),
+    String(fallbackYear),
     normalizeKey(packageName),
     normalizeKey(fuel ?? ""),
     normalizeKey(transmission ?? ""),
@@ -197,8 +196,8 @@ export async function POST(req: Request) {
     }
 
     // Build lookups for missing vehicles.
-    // - strict key includes model_year (preferred when entry has a year)
-    // - loose key ignores model_year (critical for entries without year)
+    // - strict key includes model_year (tried first, against the current year)
+    // - loose key ignores model_year (the price list no longer publishes one)
     const missingKeyToVehicleId = new Map<string, string>();
     const missingLooseKeyToVehicleIds = new Map<string, string[]>();
     for (const v of missingVehicles) {
@@ -237,23 +236,12 @@ export async function POST(req: Request) {
 
     for (const info of brands.values()) {
       const priceListUrl = `https://www.sifiraracal.com/${info.brandSlug}-fiyat-listesi`;
-      const brandModelsUrl = `https://www.sifiraracal.com/${info.brandSlug}-modelleri`;
-
-      const [priceListHtml, brandModelsHtml] = await Promise.all([
-        fetchHtml(priceListUrl),
-        fetchHtml(brandModelsUrl),
-      ]);
+      const priceListHtml = await fetchHtml(priceListUrl);
 
       const entries = parseBrandPriceListPage(priceListHtml);
 
-      const models = parseBrandModelsPage(brandModelsHtml);
-      const modelByUrlPath = new Map<string, { model: string }>();
-      for (const m of models) {
-        modelByUrlPath.set(m.urlPath, { model: m.model });
-      }
-
       for (const e of entries) {
-        const model = modelByUrlPath.get(e.modelBasePath)?.model ?? "";
+        const model = e.model;
         if (!model) {
           continue;
         }
@@ -261,7 +249,6 @@ export async function POST(req: Request) {
         const key = makeEntryKey({
           brand: info.brandText,
           model,
-          modelYear: e.modelYear ?? null,
           fallbackYear,
           packageName: e.packageName,
           fuel: e.fuel ?? null,
@@ -279,7 +266,7 @@ export async function POST(req: Request) {
           continue;
         }
 
-        // If the entry has no explicit year, match all missing vehicles with the same
+        // Nothing under the current year: match every missing vehicle with the same
         // brand/model/package/fuel/trans regardless of model_year.
         const looseKey = makeEntryKeyLoose({
           brand: info.brandText,

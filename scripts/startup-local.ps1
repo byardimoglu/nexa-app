@@ -8,6 +8,8 @@ param(
 
   [switch]$OpenBrowser,
 
+  [switch]$SkipDailyVehiclePriceSync,
+
   [string]$LogDir = (Join-Path $PSScriptRoot 'logs')
 )
 
@@ -15,6 +17,7 @@ $ErrorActionPreference = 'Stop'
 
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 $rootPath = $root.Path
+$syncTriggerScript = Join-Path $root 'scripts\maybe-trigger-daily-vehicle-price-sync.ps1'
 Set-Location $root
 
 if (-not (Test-Path $LogDir)) {
@@ -29,6 +32,17 @@ function Write-Log([string]$msg) {
   Add-Content -LiteralPath $logOut -Value $line
 }
 
+function Invoke-MaybeDailyVehiclePriceSync {
+  if ($SkipDailyVehiclePriceSync) { return }
+  if (-not (Test-Path $syncTriggerScript)) { return }
+  try {
+    $result = & $syncTriggerScript -Mode $Mode
+    if ($result) { Write-Log $result }
+  } catch {
+    Write-Log "Daily vehicle sync trigger skipped: $($_.Exception.Message)"
+  }
+}
+
 Write-Log "Starting startup-local.ps1 (mode=$Mode port=$Port cleanCache=$CleanCache openBrowser=$OpenBrowser)"
 
 try {
@@ -38,6 +52,7 @@ try {
 
   if ($conn) {
     Write-Log "Already listening on port $Port (pid=$($conn.OwningProcess))"
+    Invoke-MaybeDailyVehiclePriceSync
     if ($OpenBrowser) { Start-Process "http://localhost:$Port" | Out-Null }
     exit 0
   }
@@ -89,6 +104,7 @@ try {
 
     if ($ready) {
       Write-Log "Ready on http://localhost:$Port"
+      Invoke-MaybeDailyVehiclePriceSync
       if ($OpenBrowser) { Start-Process "http://localhost:$Port" | Out-Null }
       exit 0
     }

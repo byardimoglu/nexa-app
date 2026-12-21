@@ -1,0 +1,354 @@
+/*
+ * Müşteri / kiralama firması arama penceresi (app/_components/CustomerPicker.tsx).
+ * panelUi'deki pencere sınıflarını kullanır. Pencere panel sayfası dışında da
+ * açılabildiği için renk değişkenlerini kendisi tanımlar ve mobil düzeni
+ * ekran genişliğine / uygulamanın mobil moduna göre de seçer.
+ */
+
+.layer {
+  --p-bg: #f6f8fb;
+  --p-surface: #ffffff;
+  --p-hover: #eef2f8;
+  --p-text: #0b1324;
+  --p-text-2: #33415c;
+  --p-muted: #5b6b82;
+  --p-border: #e3e8ef;
+  --p-border-strong: #c9d3e1;
+  --p-primary: #1d47c9;
+  --p-primary-hover: #14338f;
+  --p-link: #1d47c9;
+  --p-chip-on-bg: #0b1324;
+  --p-chip-on-fg: #ffffff;
+  --p-info-bg: #dce5ff;
+  --p-info-fg: #14338f;
+  --p-backdrop: rgba(11, 19, 36, 0.5);
+  --p-shadow: 0 20px 60px rgba(11, 19, 36, 0.28);
+
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--p-text);
+}
+
+/* Açık pencerelerin (yeni taslak, teklif) üstünde durur. */
+.layer.layer {
+  z-index: 90;
+}
+
+:global(:root[data-theme="dark"]) .layer {
+  --p-bg: #0b1220;
+  --p-surface: #111a2e;
+  --p-hover: #18233b;
+  --p-text: #e5e9f0;
+  --p-text-2: #c3ccda;
+  --p-muted: #8fa0b8;
+  --p-border: rgba(229, 233, 240, 0.12);
+  --p-border-strong: rgba(229, 233, 240, 0.24);
+  --p-primary: #3a63e6;
+  --p-primary-hover: #5679ee;
+  --p-link: #9db4ff;
+  --p-chip-on-bg: #e5e9f0;
+  --p-chip-on-fg: #0b1324;
+  --p-info-bg: rgba(77, 116, 240, 0.2);
+  --p-info-fg: #b7c8ff;
+  --p-backdrop: rgba(2, 6, 23, 0.66);
+  --p-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+
+.layer *,
+.layer *::before,
+.layer *::after {
+  box-sizing: border-box;
+}
+
+.sheet {
+  width: min(680px, 100%);
+  max-height: min(84vh, 760px);
+}
+
+.titleBox {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--p-muted);
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 12px;
+  border: 1px solid var(--p-border-strong);
+  border-radius: 10px;
+  background: var(--p-surface);
+}
+
+.search:focus-within {
+  outline: 2px solid var(--p-primary);
+  outline-offset: 1px;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--p-text);
+  font: inherit;
+  font-size: 15px;
+}
+
+.searchIcon {
+  flex: none;
+  color: var(--p-muted);
+}
+
+.status {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--p-muted);
+}
+
+.error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--danger-bg, #fdecec);
+  border: 1px solid var(--danger-border, #f5c2c0);
+  color: var(--danger-ink, #b42318);
+  font-size: 13.5px;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px;
+  border: 1.5px dashed var(--p-border-strong);
+  border-radius: 12px;
+}
+
+.emptyTitle {
+  font-weight: 600;
+}
+
+.result:focus-visible,
+.close:focus-visible,
+.backBtn:focus-visible,
+.inlineLink:focus-visible {
+  outline: 2px solid var(--p-primary);
+  outline-offset: 2px;
+}
+
+/* ---------- Pencerede yeni müşteri / firma kaydı ---------- */
+
+.inlineLink {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--p-link);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.backBtn {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--p-link);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.backBtn:disabled,
+.close:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.typeSwitch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.createFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  padding-top: 4px;
+}
+
+.createFoot > .hint {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.createActions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.result {
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 12px;
+  border: 1px solid var(--p-border);
+  border-radius: 12px;
+  background: var(--p-surface);
+  color: var(--p-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.result:hover {
+  border-color: var(--p-primary);
+  background: var(--p-hover);
+}
+
+.resultText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.resultName {
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resultSub {
+  font-size: 12.5px;
+  color: var(--p-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.typeTag {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--p-info-bg);
+  color: var(--p-info-fg);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.typeTagPlain {
+  background: var(--p-hover);
+  color: var(--p-muted);
+}
+
+.close {
+  flex: none;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 99px;
+  border: 1px solid var(--p-border-strong);
+  background: var(--p-surface);
+  color: var(--p-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.close:hover {
+  background: var(--p-hover);
+}
+
+.grabber {
+  display: none;
+  align-self: center;
+  width: 40px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--p-border-strong);
+}
+
+/* Telefon ya da uygulamanın mobil modu: alttan açılan pencere. */
+@media (max-width: 640px) {
+  .layer.layer {
+    place-items: end stretch;
+    padding: 0;
+  }
+
+  .sheet.sheet {
+    width: 100%;
+    max-height: 90vh;
+    border-radius: 20px 20px 0 0;
+    border-bottom: 0;
+    padding: 10px 16px 18px;
+  }
+
+  .grabber {
+    display: block;
+  }
+
+  .search input {
+    font-size: 16px;
+  }
+}
+
+:global(.nexa-shell.is-mobile) .layer.layer {
+  place-items: end stretch;
+  padding: 0;
+}
+
+:global(.nexa-shell.is-mobile) .sheet.sheet {
+  width: 100%;
+  max-height: 90vh;
+  border-radius: 20px 20px 0 0;
+  border-bottom: 0;
+  padding: 10px 16px 18px;
+}
+
+:global(.nexa-shell.is-mobile) .grabber {
+  display: block;
+}
+
+:global(.nexa-shell.is-mobile) .search input {
+  font-size: 16px;
+}

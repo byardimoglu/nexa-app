@@ -2,8 +2,8 @@ name: Vehicle Prices Sync
 
 on:
   schedule:
-    # TRT (UTC+3): 08:30 => 05:30 UTC
-    - cron: "30 5 * * *"
+    # TRT (UTC+3): 10:00 => 07:00 UTC
+    - cron: "0 7 * * *"
   workflow_dispatch:
     inputs:
       priceKind:

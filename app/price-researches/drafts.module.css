@@ -1,0 +1,712 @@
+/*
+ * Taslaklar (liste) ve taslak detayı.
+ * Taslaklar: "Taslaklar ve teklifler (tek liste)" ve "Taslak: birden fazla araç ve bayi fiyatları".
+ * Ortak parçalar panelUi.module.css'ten gelir; burada yalnız bu iki sayfaya özgü olanlar var.
+ * Renkler --p-* jetonlarından okunur (açık/koyu tema panelUi'de tanımlı).
+ */
+
+/* ---------- Liste: filtre çubuğu ---------- */
+
+.filterBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.listSearch {
+  flex: 0 1 300px;
+  margin-left: auto;
+}
+
+.chipCount {
+  margin-left: 6px;
+  font-size: 12.5px;
+  opacity: 0.8;
+}
+
+.chipIcon {
+  flex: none;
+  color: var(--p-muted);
+}
+
+/* ---------- Liste: tablo ---------- */
+
+.listTable {
+  table-layout: fixed;
+}
+
+.listTable td {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.listTable th:first-child,
+.listTable td:first-child {
+  padding-left: 14px;
+}
+
+.listTable th:last-child,
+.listTable td:last-child {
+  padding-right: 14px;
+}
+
+.rowLink {
+  cursor: pointer;
+}
+
+.rowLink:hover td {
+  background: var(--p-hover);
+}
+
+.no {
+  font-weight: 700;
+  color: var(--p-link);
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -0.01em;
+}
+
+.no:hover {
+  text-decoration: underline;
+}
+
+.no:focus-visible,
+.back:focus-visible,
+.step:focus-visible {
+  outline: 2px solid var(--p-primary);
+  outline-offset: 2px;
+}
+
+.vehCell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vehWrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+.morePill {
+  display: inline-flex;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--p-info-bg);
+  color: var(--p-info-fg);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.nextText {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--p-text-2);
+}
+
+.iconSm {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+.clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ---------- Liste: mobil kartlar ---------- */
+
+.mCard {
+  background: var(--p-surface);
+  border: 1px solid var(--p-border);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.mNums {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.mActions {
+  display: flex;
+  gap: 8px;
+}
+
+.mActions > :first-child {
+  flex: 1;
+}
+
+/* ---------- Yeni taslak penceresi ---------- */
+
+.createSheet {
+  width: min(1000px, 100%);
+  max-height: min(92vh, 1100px);
+}
+
+.sheetBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--p-border);
+}
+
+.sheetFoot {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--p-border);
+}
+
+.customerRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.customerBox {
+  flex: 1 1 260px;
+  min-width: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid var(--p-border-strong);
+  border-radius: 10px;
+  background: var(--p-bg);
+  color: var(--p-text);
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.customerBoxEmpty {
+  color: var(--p-muted);
+  font-weight: 500;
+}
+
+/* ---------- Detay: başlık ---------- */
+
+.back {
+  align-self: flex-start;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--p-link);
+  text-decoration: none;
+}
+
+.back:hover {
+  text-decoration: underline;
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+.titleRow > h1 {
+  overflow-wrap: anywhere;
+}
+
+.alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.alertActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- Detay: adımlar ---------- */
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 12px 14px;
+  border: 1px solid var(--p-border);
+  border-radius: 12px;
+  background: var(--p-surface);
+  color: var(--p-text);
+  text-decoration: none;
+}
+
+.step:hover {
+  border-color: var(--p-primary);
+  color: var(--p-text);
+}
+
+.stepNum {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 99px;
+  background: var(--p-primary);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.stepNumOutline {
+  background: transparent;
+  border: 2px solid var(--p-primary);
+  color: var(--p-primary);
+}
+
+:global(:root[data-theme="dark"]) .stepNumOutline {
+  color: var(--p-link);
+  border-color: var(--p-link);
+}
+
+.stepText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.stepTitle {
+  font-weight: 700;
+  font-size: 14.5px;
+}
+
+.stepSub {
+  font-size: 12.5px;
+  color: var(--p-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Detay: iki sütun ---------- */
+
+.layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: stretch;
+}
+
+.mainCol {
+  flex: 999 1 560px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.aside {
+  flex: 1 1 290px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.aside > * {
+  flex: 1 0 auto;
+}
+
+/* Üst satırda müşteri kartı özet kartıyla aynı boyda; not alanı boşluğu doldurur. */
+.fill {
+  height: 100%;
+}
+
+.fill .headerGrid {
+  flex: 1;
+  grid-template-rows: auto 1fr;
+}
+
+.fill .noteField {
+  min-height: 0;
+}
+
+.fill .noteField textarea {
+  flex: 1;
+}
+
+.anchor {
+  scroll-margin-top: 84px;
+}
+
+.headerGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 14px 16px;
+}
+
+.customerCell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cellLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--p-text-2);
+}
+
+.customerName {
+  font-weight: 700;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.textareaSm {
+  min-height: 72px;
+}
+
+.lockable:disabled {
+  background: var(--p-bg);
+  color: var(--p-muted);
+  cursor: default;
+}
+
+/* ---------- Detay: canlı özet (koyu kart) ---------- */
+
+.sumCard {
+  --sum-bg: #0b1324;
+  --sum-fg: #ffffff;
+  --sum-kicker: #a9b6ca;
+  --sum-sub: #c9d3e1;
+  --sum-line: #23314c;
+
+  background: var(--sum-bg);
+  color: var(--sum-fg);
+  border-radius: 14px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+:global(:root[data-theme="dark"]) .sumCard {
+  --sum-bg: #18233b;
+  --sum-line: rgba(229, 233, 240, 0.14);
+  border: 1px solid var(--p-border-strong);
+}
+
+.sumKicker {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--sum-kicker);
+}
+
+.sumKpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--sum-sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.sumKpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sumKpiNum {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--sum-fg);
+}
+
+.sumRows {
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sumRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 9px 0;
+  border-top: 1px solid var(--sum-line);
+}
+
+.sumRow > :first-child {
+  color: var(--sum-sub);
+  white-space: nowrap;
+}
+
+.sumRow > :last-child {
+  font-weight: 700;
+  text-align: right;
+}
+
+.sumNet {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding-top: 10px;
+  padding-bottom: 0;
+}
+
+.sumNet > :last-child {
+  text-align: left;
+}
+
+.sumNet > :first-child {
+  color: var(--sum-fg);
+  font-weight: 600;
+}
+
+.sumNetValue {
+  font-family: var(--font-space-grotesk), system-ui, sans-serif;
+  font-size: 24px;
+}
+
+.sumNote {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--sum-kicker);
+}
+
+/* ---------- Detay: teklife çevirmeden önce ---------- */
+
+.convertBar {
+  background: var(--p-surface);
+  border: 1px solid var(--p-border);
+  border-radius: 14px;
+  padding: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 28px;
+}
+
+.convertMain {
+  flex: 999 1 520px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.convertSide {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.checkList.checkGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 10px 20px;
+}
+
+.checkTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.checkList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.checkItem {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  line-height: 1.45;
+}
+
+.checkOk,
+.checkNo {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 99px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.checkOk {
+  background: var(--p-primary);
+  color: #ffffff;
+}
+
+.checkNo {
+  border: 2px solid var(--p-warn-fg);
+}
+
+.checkState {
+  color: var(--p-muted);
+}
+
+.convertBtn {
+  width: 100%;
+  height: 46px;
+  margin-top: 4px;
+  font-size: 15px;
+}
+
+/* ---------- Detay: teklif önizleme ---------- */
+
+.previewWrap {
+  border: 1px solid var(--p-border);
+  border-radius: 12px;
+  overflow-x: auto;
+}
+
+.previewTable {
+  min-width: 760px;
+  font-size: 14px;
+}
+
+.previewTable tfoot th,
+.previewTable tfoot td {
+  padding: 12px;
+  background: var(--p-head-bg);
+  border-top: 1px solid var(--p-border-strong);
+  font-weight: 700;
+  color: var(--p-text);
+  font-size: 14px;
+  text-align: left;
+}
+
+.previewTable tbody th {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--p-border);
+  text-align: left;
+  font-weight: 600;
+  color: var(--p-text);
+  font-size: 14px;
+  background: transparent;
+  white-space: normal;
+}
+
+.previewTable tbody tr:last-child th {
+  border-bottom: 0;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.netCell {
+  font-weight: 700;
+  color: var(--p-info-fg);
+}
+
+.previewCards {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.previewCard {
+  border: 1px solid var(--p-border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.previewTotal {
+  background: var(--p-head-bg);
+  border-color: var(--p-border-strong);
+}
+
+/* ---------- Mobil ---------- */
+
+@container panel (max-width: 640px) {
+  .filterBar {
+    gap: 10px;
+  }
+
+  .listSearch {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .createSheet {
+    max-height: 94vh;
+  }
+
+  .sheetFoot > * {
+    flex: 1;
+  }
+
+
+  .sumCard {
+    padding: 16px;
+  }
+
+  .convertBar {
+    padding: 14px;
+  }
+
+  .previewWrap {
+    display: none;
+  }
+
+  .previewCards {
+    display: flex;
+  }
+}

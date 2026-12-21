@@ -7,50 +7,20 @@ export default function LoginForm(props: { nextUrl: string }) {
     <form
       method="post"
       action={`/api/auth/login?next=${encodeURIComponent(target)}`}
-      style={{ display: "grid", gap: 10 }}
+      style={{ display: "grid", gap: 14 }}
     >
       <label style={{ display: "grid", gap: 6 }}>
-        <span style={{ fontSize: 12, color: "var(--muted)" }}>Kullanıcı Adı</span>
-        <input
-          name="username"
-          autoComplete="username"
-          style={{
-            border: "1px solid var(--border)",
-            borderRadius: 10,
-            padding: "10px 12px",
-            background: "var(--surface)",
-          }}
-        />
+        <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-2)" }}>Kullanıcı adı</span>
+        <input name="username" autoComplete="username" required className="nexa-field" />
       </label>
 
       <label style={{ display: "grid", gap: 6 }}>
-        <span style={{ fontSize: 12, color: "var(--muted)" }}>Şifre</span>
-        <input
-          type="password"
-          name="password"
-          autoComplete="current-password"
-          style={{
-            border: "1px solid var(--border)",
-            borderRadius: 10,
-            padding: "10px 12px",
-            background: "var(--surface)",
-          }}
-        />
+        <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-2)" }}>Şifre</span>
+        <input type="password" name="password" autoComplete="current-password" required className="nexa-field" />
       </label>
 
-      <button
-        type="submit"
-        style={{
-          border: "1px solid rgba(0,0,0,0.15)",
-          background: "#111827",
-          color: "#fff",
-          borderRadius: 10,
-          padding: "10px 12px",
-          cursor: "pointer",
-          font: "inherit",
-        }}
-      >
-        Giriş Yap
+      <button type="submit" className="nexa-btn is-primary" style={{ minHeight: 44, marginTop: 4 }}>
+        Giriş yap
       </button>
     </form>
   );

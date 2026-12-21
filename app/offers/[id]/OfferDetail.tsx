@@ -2,12 +2,25 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
 
-import { calcOffer } from "../../../lib/offers/calc";
-import styles from "./OfferDetail.module.css";
+import BrandLogo from "@/app/_components/BrandLogo";
+import ui from "@/app/_components/panelUi.module.css";
+import { MODEL_YEAR_OPTIONS } from "@/app/_components/DealerQuoteRows";
+import { buildVehicleGroups, parseApprovedSelection, sumGroupTotals } from "@/lib/offers/groups";
+import {
+  NO_ADVANTAGE_LONG,
+  NO_ADVANTAGE_SHORT,
+  formatPercentInput,
+  hasAdvantage,
+  parsePercentInput,
+} from "@/lib/format/try";
+import { vehicleDisplayLabel } from "@/lib/vehicles/labels";
+import { getVehicleImageUrl } from "@/lib/vehicles/images";
+import { getBrandLogoSrc } from "@/lib/vehicles/brandLogos";
+import ThemeLogo from "@/app/_components/ThemeLogo";
+import styles from "./OfferDocument.module.css";
 
 type OfferRow = Record<string, unknown>;
 type DealerPriceRow = Record<string, unknown>;
@@ -19,20 +32,87 @@ type OfferDetailApi =
       customer: OfferRow | null;
       vehicle: OfferRow | null;
       offerDealerPrices: DealerPriceRow[];
+      /** Every vehicle the dealer rows point at, not just the header one. */
+      vehicles?: OfferRow[];
       dealers: OfferRow[];
     }
   | { ok: false; error: string };
 
+/**
+ * One dealer price line. The vehicle lives on the row, so an offer can put an
+ * OPEL COMBO and a CITROEN BERLINGO side by side, each quoted by several
+ * dealers.
+ */
 type DealerFormRow = {
+  key: string;
   dealer_id: string;
   id?: string;
+  vehicle_id: string;
+  model_year: string;
+  vehicle_count: string;
+  reference_price: string;
   cash_price: string;
   credit_price: string;
   credit_amount: string;
   credit_term_months: string;
   credit_interest_rate: string;
+  note: string;
   is_selected: boolean;
 };
+
+let formRowKeySeq = 0;
+function nextFormRowKey(): string {
+  formRowKeySeq += 1;
+  return `offer-row-${formRowKeySeq}`;
+}
+
+function pickRowComparablePrice(row: DealerFormRow): number | null {
+  const cashRaw = row.cash_price.trim();
+  const creditRaw = row.credit_price.trim();
+
+  if (cashRaw) {
+    const cash = parseTryCurrencyInput(cashRaw);
+    if (typeof cash === "number" && Number.isFinite(cash)) return cash;
+  }
+
+  if (creditRaw) {
+    const credit = parseTryCurrencyInput(creditRaw);
+    if (typeof credit === "number" && Number.isFinite(credit)) return credit;
+  }
+
+  return null;
+}
+
+/** Groups the edited rows exactly the way the saved offer is grouped. */
+function groupFormRows(rows: DealerFormRow[]) {
+  return buildVehicleGroups(
+    rows.map((row) => ({
+      item: row,
+      vehicleId: row.vehicle_id,
+      price: pickRowComparablePrice(row),
+      vehicleCount: Number(digitsOnly(row.vehicle_count)) || 1,
+      referencePrice: parseTryCurrencyInput(row.reference_price),
+      modelYear: row.model_year,
+    })),
+  );
+}
+
+/**
+ * Marks the cheapest dealer of EVERY vehicle as the recommended one — an offer
+ * covering three cars recommends three dealers, one per car.
+ */
+function autoSelectBestDealerRow(rows: DealerFormRow[]): DealerFormRow[] {
+  const bestKeys = new Set(
+    groupFormRows(rows)
+      .map((group) => group.best?.item.key)
+      .filter((key): key is string => Boolean(key)),
+  );
+
+  const alreadyOk = rows.every((r) => r.is_selected === bestKeys.has(r.key));
+  if (alreadyOk) return rows;
+
+  return rows.map((r) => ({ ...r, is_selected: bestKeys.has(r.key) }));
+}
 
 function toIsoDateInput(value: unknown): string {
   if (typeof value !== "string") return "";
@@ -63,26 +143,10 @@ function formatTryCurrencyInput(value: string): string {
   if (!digits) return "";
   const n = Number(digits);
   if (!Number.isFinite(n)) return "";
-  return `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(n)}₺`;
+  return `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(n)}\u00a0₺`;
 }
 
 function parseTryCurrencyInput(value: string): number | null {
-  const digits = digitsOnly(value);
-  if (!digits) return null;
-  const n = Number(digits);
-  return Number.isFinite(n) ? n : null;
-}
-
-function formatPercentInput(value: string): string {
-  const digits = digitsOnly(value);
-  if (!digits) return "";
-  const n = Number(digits);
-  if (!Number.isFinite(n)) return "";
-  const clamped = Math.max(0, Math.min(100, Math.trunc(n)));
-  return `%${clamped}`;
-}
-
-function parsePercentInput(value: string): number | null {
   const digits = digitsOnly(value);
   if (!digits) return null;
   const n = Number(digits);
@@ -106,18 +170,52 @@ function formatDate(value: unknown): string {
   return d.toLocaleDateString("tr-TR");
 }
 
+const trInteger = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 });
+
+/** 1612000 -> "1.612.000 ₺" (taslaklardaki yazım). */
 function formatMoney(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "-";
-  return new Intl.NumberFormat("tr-TR", {
-    style: "currency",
-    currency: "TRY",
-    maximumFractionDigits: 0,
-  }).format(value);
+  return `${trInteger.format(Math.round(value))} ₺`;
 }
 
+/** 1612000 -> "1.612.000"; belge tablolarında birim başlıkta "(₺)" olarak yazılır. */
+function formatNumber(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return trInteger.format(Math.round(value));
+}
+
+/** Düzenleme alanındaki "1.612.000₺" metnini belge tablosu için sayıya çevirir. */
+function formatInputMoney(value: string): string {
+  const n = parseTryCurrencyInput(value);
+  return typeof n === "number" ? formatNumber(n) : "—";
+}
+
+/** "500.000 ₺ · 12 ay · %0" — kredi tutarı, vade ve faiz tek hücrede. */
+function creditTermsText(row: DealerFormRow): string {
+  const amount = parseTryCurrencyInput(row.credit_amount);
+  const parts = [
+    typeof amount === "number" ? formatMoney(amount) : "",
+    row.credit_term_months ? `${row.credit_term_months} ay` : "",
+    row.credit_interest_rate.trim(),
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "—";
+}
+
+/**
+ * "Öz Yıldız Nakliyat" -> "Oz_Yildiz_Nakliyat", for use in a file name.
+ *
+ * ö ü ç ş ğ all decompose under NFD, so stripping the combining marks
+ * transliterates them. Dotless ı does not: it is its own letter with nothing to
+ * strip, so it fell through to the non-alphanumeric rule and became "_". That split
+ * "Yıldız" into "Y_ld_z" and, since only the first two tokens are kept, a customer
+ * named Öz Yıldız ended up with "Oz_Y" on the PDF. Map the Turkish-specific
+ * letters first, then let NFD handle the rest.
+ */
 function toSafeAsciiSlug(value: string): string {
   return (value || "")
     .trim()
+    .replace(/ı/g, "i")
+    .replace(/İ/g, "I")
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")
     .replace(/[^a-zA-Z0-9]+/g, "_")
@@ -208,9 +306,42 @@ function customerSlugForFilename(input: {
   return (parts[0] ? titleCaseToken(parts[0]) : "Musteri");
 }
 
+function vehicleSlugForFilename(input: {
+  vehicleModel: string;
+  vehicleBrand: string;
+  vehicleLabel: string;
+}): string {
+  const base = input.vehicleModel || input.vehicleBrand || input.vehicleLabel;
+  const slug = toSafeAsciiSlug(base);
+  return takeUpToTokens(slug, 2) || "Arac";
+}
+
+function ensurePdfBaseName(value: string | undefined, createdAt?: Date): string {
+  const normalized = (value || "").trim();
+  if (normalized) return normalized;
+  const ts = formatTimestampForFilename(createdAt ?? new Date());
+  return `Teklif_${ts}`;
+}
+
 function pickFirst(row: unknown, keys: string[]): string {
   for (const k of keys) {
     const v = getString(row, k);
+    if (v) return v;
+  }
+  return "";
+}
+
+function getScalarString(row: unknown, key: string): string {
+  if (!row || typeof row !== "object") return "";
+  const value = (row as Record<string, unknown>)[key];
+  if (typeof value === "string") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return String(Math.trunc(value));
+  return "";
+}
+
+function pickFirstScalar(row: unknown, keys: string[]): string {
+  for (const k of keys) {
+    const v = getScalarString(row, k);
     if (v) return v;
   }
   return "";
@@ -226,15 +357,34 @@ function customerDisplayName(customer: unknown): string {
   return full;
 }
 
-function statusBadgeClass(status: string): string {
+/** Durum çipi: bütün panel sayfalarında aynı anlam, aynı görünüm. */
+function statusChipClass(status: string): string {
   const s = status.toLowerCase();
-  if (s === "draft") return `${styles.badge} ${styles.badgeDraft}`;
-  if (s === "sent") return `${styles.badge} ${styles.badgeSent}`;
-  if (s === "approved") return `${styles.badge} ${styles.badgeApproved}`;
-  if (s === "rejected") return `${styles.badge} ${styles.badgeRejected}`;
-  if (s === "sold") return `${styles.badge} ${styles.badgeSold}`;
-  return styles.badge;
+  if (s === "draft") return ui.statusDraft;
+  if (s === "sent") return ui.statusSent;
+  if (s === "approved") return ui.statusApproved;
+  if (s === "rejected") return ui.statusRejected;
+  if (s === "sold") return ui.statusSold;
+  return ui.statusDraft;
 }
+
+function statusLabel(status: string): string {
+  const s = status.toLowerCase();
+  if (s === "draft") return "Taslak";
+  if (s === "sent") return "Müşteriye gönderildi";
+  if (s === "approved") return "Onaylandı";
+  if (s === "rejected") return "Reddedildi";
+  if (s === "sold") return "Satıldı";
+  return status || "-";
+}
+
+/** Durum seçenekleri: eskiden açılır listede olanların aynısı. */
+const STATUS_OPTIONS: ReadonlyArray<readonly [value: string, label: string]> = [
+  ["draft", "Taslak"],
+  ["sent", "Müşteriye gönderildi"],
+  ["approved", "Onaylandı"],
+  ["rejected", "Reddedildi"],
+];
 
 export function OfferDetail(
   {
@@ -242,14 +392,12 @@ export function OfferDetail(
     printMode = "page",
     autoPrint = false,
     onePage = false,
-    desiredTitle,
     onOfferUpdated,
   }: {
     id: string;
     printMode?: "modal" | "page";
     autoPrint?: boolean;
     onePage?: boolean;
-    desiredTitle?: string;
     onOfferUpdated?: (offer: OfferRow) => void;
   }
 ) {
@@ -260,6 +408,7 @@ export function OfferDetail(
   >({ status: "loading" });
 
   const [formRows, setFormRows] = useState<DealerFormRow[] | null>(null);
+  const userTouchedSelectionRef = useRef(false);
   const [saveState, setSaveState] = useState<
     | { status: "idle" }
     | { status: "saving" }
@@ -275,18 +424,21 @@ export function OfferDetail(
     | { status: "error"; message: string }
   >({ status: "idle" });
 
-  const [vehicleCountInput, setVehicleCountInput] = useState("");
-  const [vehicleCountSave, setVehicleCountSave] = useState<
-    | { status: "idle" }
-    | { status: "saving" }
-    | { status: "saved"; at: number }
-    | { status: "error"; message: string }
-  >({ status: "idle" });
-  const [isVehicleCountEditing, setIsVehicleCountEditing] = useState(false);
-
   const [statusUpdate, setStatusUpdate] = useState<
     | { status: "idle" }
     | { status: "saving" }
+    | { status: "error"; message: string }
+  >({ status: "idle" });
+
+  // Müşterinin gerçekten aldığı araç adetleri (araç id -> adet metni).
+  // hasStoredApproval false iken hiç seçim kaydedilmemiştir: teklifin tamamı
+  // alınmış sayılır ve alanlar teklifteki adetlerle dolu gelir.
+  const [approvedCounts, setApprovedCounts] = useState<Record<string, string>>({});
+  const [hasStoredApproval, setHasStoredApproval] = useState(false);
+  const [approvedSave, setApprovedSave] = useState<
+    | { status: "idle" }
+    | { status: "saving" }
+    | { status: "saved"; at: number }
     | { status: "error"; message: string }
   >({ status: "idle" });
 
@@ -298,9 +450,10 @@ export function OfferDetail(
     | { status: "error"; message: string }
   >({ status: "idle" });
 
-  const [isConsultancyEditing, setIsConsultancyEditing] = useState(false);
+  // "Elle gir" seçilince ücret kutusu, henüz bir tutar yazılmamış olsa da açık kalır.
+  const [feeManualOpen, setFeeManualOpen] = useState(false);
+
   const consultancyInputRef = useRef<HTMLInputElement | null>(null);
-  const vehicleCountInputRef = useRef<HTMLInputElement | null>(null);
   const autoPrintDoneRef = useRef(false);
   const docRef = useRef<HTMLDivElement | null>(null);
 
@@ -311,20 +464,39 @@ export function OfferDetail(
     | { status: "error"; message: string }
   >({ status: "idle" });
 
-  function buildPdfBaseName(input: { customerName: string; vehicleModel: string; createdAt: Date }): string {
+  /**
+   * "Hasan_Kaya_Combo_202609080008" for one car,
+   * "Hasan_Kaya_Arac_Arastirmasi_202609080008" for several.
+   *
+   * A multi-vehicle offer has no single model to name it after: the header vehicle
+   * is just whichever group sorted first, so naming the file after it would label a
+   * Combo/Berlingo comparison as a Combo. Those documents are a comparison, so the
+   * file says so.
+   */
+  function buildPdfBaseName(input: {
+    customerName: string;
+    vehicleModel: string;
+    multiVehicle: boolean;
+    createdAt: Date;
+  }): string {
     const prefix = customerSlugForFilename({ customer, customerNameFallback: input.customerName });
-    const model = toSafeAsciiSlug(input.vehicleModel) || "Arac";
+    const subject = input.multiVehicle
+      ? "Arac_Arastirmasi"
+      : vehicleSlugForFilename({
+          vehicleModel: input.vehicleModel,
+          vehicleBrand,
+          vehicleLabel,
+        });
     const ts = formatTimestampForFilename(input.createdAt);
-    return `${prefix}_${model}_${ts}`;
+    return `${prefix}_${subject}_${ts}`;
   }
 
   async function preparePrint(pdfBaseName?: string): Promise<() => void> {
     const root = document.documentElement;
     const previousTitle = document.title;
+    const resolvedPdfBaseName = ensurePdfBaseName(pdfBaseName);
 
-    if (pdfBaseName) {
-      document.title = pdfBaseName;
-    }
+    document.title = resolvedPdfBaseName;
 
     if (!onePage) {
       const cleanup = () => {
@@ -402,16 +574,28 @@ export function OfferDetail(
   async function renderOfferPdfBase64(fileBaseName: string): Promise<{ base64: string; fileName: string }> {
     const el = docRef.current;
     if (!el) throw new Error("Teklif dokümanı bulunamadı");
+    const safeFileBaseName = ensurePdfBaseName(fileBaseName);
 
-    // Ensure print-only hiding doesn't remove content; we snapshot as-screen.
-    const canvas = await html2canvas(el, {
-      backgroundColor: "#ffffff",
-      scale: 1.6,
-      useCORS: true,
-      logging: false,
-      windowWidth: document.documentElement.clientWidth,
-      windowHeight: document.documentElement.clientHeight,
-    });
+    // html2canvas ekrandaki hâli fotoğraflar; yakalama sırasında düzenleme
+    // kutularını gizleyip yerlerine basılı metni koyuyoruz.
+    el.classList.add(styles.capturing);
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+
+    let canvas: HTMLCanvasElement;
+    try {
+      canvas = await html2canvas(el, {
+        backgroundColor: "#ffffff",
+        scale: 1.6,
+        useCORS: true,
+        logging: false,
+        windowWidth: document.documentElement.clientWidth,
+        windowHeight: document.documentElement.clientHeight,
+      });
+    } finally {
+      el.classList.remove(styles.capturing);
+    }
 
     const imgData = canvas.toDataURL("image/jpeg", 0.86);
     const pdf = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
@@ -437,7 +621,11 @@ export function OfferDetail(
       reader.readAsDataURL(blob);
     });
 
-    return { base64, fileName: `${fileBaseName}.pdf` };
+    return { base64, fileName: `${safeFileBaseName}.pdf` };
+  }
+
+  async function waitForPrintTitlePropagation() {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   }
 
   async function onSendEmail() {
@@ -494,6 +682,8 @@ export function OfferDetail(
         const json = await fetchDetail(controller.signal);
         setState({ status: "success", data: json });
       } catch (error) {
+        // Bileşen kapanınca/yeniden bağlanınca iptal edilen istek hata sayılmaz.
+        if (controller.signal.aborted) return;
         setState({
           status: "error",
           message: error instanceof Error ? error.message : "Unknown error",
@@ -530,6 +720,11 @@ export function OfferDetail(
         cleanup();
         return;
       }
+      await waitForPrintTitlePropagation();
+      if (cancelled) {
+        cleanup();
+        return;
+      }
       window.print();
     }
 
@@ -548,9 +743,24 @@ export function OfferDetail(
     );
     setConsultancyOverrideSave({ status: "idle" });
 
-    const vehicleCountNumber = toNumber((state.data.offer as any).vehicle_count);
-    setVehicleCountInput(typeof vehicleCountNumber === "number" ? String(Math.trunc(vehicleCountNumber)) : "");
-    setVehicleCountSave({ status: "idle" });
+    const headerVehicleId = getString(state.data.offer, "vehicle_id");
+
+    // Başlıktaki adet/referans yalnızca teklifte tek araç varken satırlara
+    // devredilebilir. Çok araçlı teklifte tek referansı bütün araçlara yaymak,
+    // farklı araçları aynı fiyatla kıyaslayıp negatif avantaj üretir.
+    const rowVehicleIds = new Set(
+      (state.data.offerDealerPrices ?? [])
+        .map((p) => getString(p, "vehicle_id") || headerVehicleId)
+        .filter(Boolean),
+    );
+    const canInheritHeader = rowVehicleIds.size <= 1;
+
+    const headerVehicleCount = canInheritHeader
+      ? toNumber((state.data.offer as any).vehicle_count)
+      : undefined;
+    const headerReference = canInheritHeader
+      ? toNumber((state.data.offer as any).customer_price)
+      : undefined;
 
     const nextRows = [...(state.data.offerDealerPrices ?? [])]
       .map((p): DealerFormRow | null => {
@@ -563,6 +773,11 @@ export function OfferDetail(
         const creditAmountNumber = toNumber((p as any).credit_amount);
         const creditTermMonthsNumber = toNumber((p as any).credit_term_months);
         const creditInterestRateNumber = toNumber((p as any).credit_interest_rate);
+        const modelYearNumber = toNumber((p as any).model_year);
+        // Rows saved before the per-row vehicle existed fall back to the header.
+        const vehicleCountNumber = toNumber((p as any).vehicle_count) ?? headerVehicleCount;
+        const referenceNumber = toNumber((p as any).reference_price) ?? headerReference;
+        const note = getString(p, "note");
 
         const cashPrice = typeof cashPriceNumber === "number" ? formatTryCurrencyInput(String(cashPriceNumber)) : "";
         const creditPrice = typeof creditPriceNumber === "number" ? formatTryCurrencyInput(String(creditPriceNumber)) : "";
@@ -571,51 +786,70 @@ export function OfferDetail(
         const creditInterestRate = typeof creditInterestRateNumber === "number" ? formatPercentInput(String(creditInterestRateNumber)) : "";
         const isSelected = Boolean(p.is_selected);
         return {
+          key: nextFormRowKey(),
           dealer_id: dealerId,
           id: existingId,
+          vehicle_id: getString(p, "vehicle_id") || headerVehicleId,
+          model_year: typeof modelYearNumber === "number" ? String(Math.trunc(modelYearNumber)) : "",
+          vehicle_count: typeof vehicleCountNumber === "number" ? String(Math.trunc(vehicleCountNumber)) : "1",
+          reference_price: typeof referenceNumber === "number" ? formatTryCurrencyInput(String(referenceNumber)) : "",
           cash_price: cashPrice,
           credit_price: creditPrice,
           credit_amount: creditAmount,
           credit_term_months: creditTermMonths,
           credit_interest_rate: creditInterestRate,
+          note,
           is_selected: isSelected,
         };
       })
       .filter((x): x is DealerFormRow => x !== null);
 
-    setFormRows(nextRows);
+    setFormRows(userTouchedSelectionRef.current ? nextRows : autoSelectBestDealerRow(nextRows));
     setSaveState({ status: "idle" });
 
     const nextOfferDate = toIsoDateInput((state.data.offer as any).offer_date ?? (state.data.offer as any).created_at);
     setOfferDateInput(nextOfferDate);
     setOfferDateSave({ status: "idle" });
+
+    const storedApproval = parseApprovedSelection((state.data.offer as any).approved_vehicles);
+    setHasStoredApproval(storedApproval !== null);
+    setApprovedCounts(
+      storedApproval === null
+        ? {}
+        : Object.fromEntries(storedApproval.map((entry) => [entry.vehicle_id, String(entry.count)])),
+    );
+    setApprovedSave({ status: "idle" });
   }, [state]);
+
+  // Rows are grouped per vehicle: prices are only comparable inside one car.
+  const vehicleGroups = useMemo(() => groupFormRows(formRows ?? []), [formRows]);
 
   const computed = useMemo(() => {
     if (state.status !== "success") return null;
 
-    const offer = state.data.offer;
-    const vehicleCount = toNumber(offer.vehicle_count) ?? null;
-    const customerPrice = toNumber(offer.customer_price) ?? null;
     const typedOverride = parseTryCurrencyInput(consultancyOverride);
     const consultancyTotalOverride =
       typeof typedOverride === "number"
         ? typedOverride
-        : (toNumber((offer as any).consultancy_total_override) ?? null);
+        : (toNumber((state.data.offer as any).consultancy_total_override) ?? null);
 
-    const dealerPrices = state.data.offerDealerPrices
-      .map((p) => toNumber(p.dealer_price) ?? null)
-      .filter((p): p is number => typeof p === "number");
-
-    return calcOffer({ vehicleCount, customerPrice, dealerPrices, consultancyTotalOverride });
-  }, [state, consultancyOverride]);
+    return sumGroupTotals(vehicleGroups, consultancyTotalOverride);
+  }, [state, consultancyOverride, vehicleGroups]);
 
   if (state.status === "loading") {
-    return <p style={{ marginTop: 12 }}>Loading…</p>;
+    return (
+      <div className={`${ui.page} ${styles.root}${printMode === "modal" ? ` ${styles.inModal}` : ""}`}>
+        <p className={ui.note}>Teklif yükleniyor…</p>
+      </div>
+    );
   }
 
   if (state.status === "error") {
-    return <p style={{ marginTop: 12, color: "#b91c1c" }}>{state.message}</p>;
+    return (
+      <div className={`${ui.page} ${styles.root}${printMode === "modal" ? ` ${styles.inModal}` : ""}`}>
+        <p className={ui.errorText}>{state.message}</p>
+      </div>
+    );
   }
 
   const { offer, offerDealerPrices, customer, vehicle } = state.data;
@@ -633,22 +867,131 @@ export function OfferDetail(
   const vehiclePackage = pickFirst(vehicle, ["package_name", "package", "donanim", "trim", "version"]);
   const vehiclePower = pickFirst(vehicle, ["engine_power", "power"]);
   const vehicleColor = pickFirst(vehicle, ["color", "renk"]);
+  const vehicleYear =
+    pickFirstScalar(offer, ["model_year"]) ||
+    pickFirstScalar(vehicle, ["model_year"]) ||
+    pickFirstScalar(vehicle, ["registration_year"]) ||
+    pickFirstScalar(vehicle, ["year"]);
   const vehicleNameFallback = pickFirst(vehicle, ["vehicle_name", "name"]);
   const vehicleLabel =
     [vehicleBrand, vehicleModel, vehiclePackage, vehiclePower].filter(Boolean).join(" ") ||
     vehicleNameFallback ||
     String(offer.vehicle_id ?? "-");
+  const vehicleImageUrl = vehicle ? getVehicleImageUrl(vehicle) : "";
 
-  const pdfBaseName = desiredTitle ||
+  // Rows point at their own vehicle; keep every one of them at hand.
+  const vehiclesById = new Map<string, OfferRow>();
+  for (const v of state.data.vehicles ?? []) {
+    const vid = getString(v, "id");
+    if (vid) vehiclesById.set(vid, v);
+  }
+  if (vehicle) {
+    const vid = getString(vehicle, "id");
+    if (vid && !vehiclesById.has(vid)) vehiclesById.set(vid, vehicle);
+  }
+
+  function groupVehicleRow(vehicleId: string): OfferRow | null {
+    const found = vehicleId ? vehiclesById.get(vehicleId) ?? null : null;
+    if (found) return found;
+    // Satırında araç taşımayan eski tek araçlı teklifler başlıktakine düşer.
+    return vehicleGroups.length <= 1 ? vehicle : null;
+  }
+
+  function groupVehicleLabel(vehicleId: string): string {
+    const v = groupVehicleRow(vehicleId);
+    return v ? vehicleDisplayLabel(v, vehicleId) : vehicleLabel || "-";
+  }
+
+  function groupVehicleBrand(vehicleId: string): string {
+    const v = groupVehicleRow(vehicleId);
+    return v ? pickFirst(v, ["brand", "make"]) : vehicleBrand;
+  }
+
+  /**
+   * Model year for a vehicle, preferring the year the user actually picked on the
+   * quote rows over the catalog year of the vehicle record. Both the per-vehicle
+   * card and the comparison column read this, so the two cannot drift apart.
+   */
+  function groupVehicleYear(vehicleId: string): string {
+    const group = vehicleGroups.find((g) => g.vehicleId === vehicleId);
+    if (group?.modelYear !== null && group?.modelYear !== undefined) return String(group.modelYear);
+    const v = groupVehicleRow(vehicleId);
+    return (
+      pickFirstScalar(v, ["model_year"]) ||
+      pickFirstScalar(v, ["registration_year"]) ||
+      pickFirstScalar(v, ["year"]) ||
+      // Eski tekliflerde model yılı kaynak taslaktan gelir.
+      vehicleYear
+    );
+  }
+
+  /** Updates one edited row. */
+  function patchRow(key: string, changes: Partial<DealerFormRow>) {
+    setFormRows((prev) => {
+      if (!prev) return prev;
+      const updated = prev.map((p) => (p.key === key ? { ...p, ...changes } : p));
+      return userTouchedSelectionRef.current ? updated : autoSelectBestDealerRow(updated);
+    });
+  }
+
+  /** Count and reference price belong to the vehicle, so every row of it moves together. */
+  function patchGroup(vehicleId: string, changes: Partial<DealerFormRow>) {
+    setFormRows((prev) => {
+      if (!prev) return prev;
+      const updated = prev.map((p) => (p.vehicle_id === vehicleId ? { ...p, ...changes } : p));
+      return userTouchedSelectionRef.current ? updated : autoSelectBestDealerRow(updated);
+    });
+  }
+
+  const isMultiVehicle = vehicleGroups.length > 1;
+
+  // Onay panelinin satırları. Adet alanı teklifteki adetle sınırlıdır; müşteri
+  // daha fazlasını alıyorsa bu bir teklif değişikliğidir, kısmi onay değil.
+  const approvedRows = vehicleGroups.map((group) => {
+    const offered = group.vehicleCount;
+    const stored = approvedCounts[group.vehicleId];
+    const text = stored !== undefined ? stored : hasStoredApproval ? "0" : String(offered);
+
+    const digits = text.replace(/[^0-9]/g, "");
+    const parsed = digits ? Number(digits) : 0;
+    const count = Number.isFinite(parsed) ? Math.max(0, Math.min(offered, Math.trunc(parsed))) : 0;
+
+    return {
+      vehicleId: group.vehicleId,
+      label: groupVehicleLabel(group.vehicleId),
+      offered,
+      text,
+      count,
+      advantage: (group.calc.vehicleAdvantage ?? 0) * count,
+      consultancy: (group.calc.consultancyPerVehicle ?? 0) * count,
+      consultancyPerVehicle: group.calc.consultancyPerVehicle ?? 0,
+    };
+  });
+
+  const approvedVehicleTotal = approvedRows.reduce((sum, r) => sum + r.count, 0);
+  const approvedConsultancyTotal = approvedRows.reduce((sum, r) => sum + r.consultancy, 0);
+  const approvedAdvantageTotal = approvedRows.reduce((sum, r) => sum + r.advantage, 0);
+
+  // Referans fiyatın altında teklif yoksa avantaj negatif çıkar; belge o zaman
+  // eksi rakam değil, avantaj oluşmadığını yazar.
+  const offerHasAdvantage = hasAdvantage(computed?.totalAdvantage);
+
+  // Always derived here, never taken from the ?title= URL parameter. That parameter
+  // exists only to seed the tab title server-side; letting it decide the file name
+  // meant a tab opened before a naming change kept printing the old name forever,
+  // even after a reload — which is exactly how a multi-vehicle offer kept saving
+  // itself as "Clio".
+  const pdfBaseName = ensurePdfBaseName(
     buildPdfBaseName({
     customerName,
     vehicleModel: vehicleModel || vehicleBrand || vehicleLabel,
+    multiVehicle: isMultiVehicle,
     createdAt: (() => {
       const raw = offer.created_at ?? offer.offer_date ?? offer.date;
       const d = typeof raw === "string" ? new Date(raw) : new Date();
       return Number.isNaN(d.getTime()) ? new Date() : d;
     })(),
-  });
+  }));
 
   void offerDealerPrices;
 
@@ -697,23 +1040,6 @@ export function OfferDetail(
     setConsultancyOverrideSave({ status: "saved", at: Date.now() });
   }
 
-  function toggleConsultancyEditor() {
-    setConsultancyOverrideSave({ status: "idle" });
-    setIsConsultancyEditing((v) => {
-      const next = !v;
-      if (next) {
-        if (!consultancyOverride && typeof computed?.consultancyTotal === "number") {
-          setConsultancyOverride(
-            formatTryCurrencyInput(String(Math.max(0, Math.round(computed.consultancyTotal)))),
-          );
-        }
-        // Focus after render.
-        setTimeout(() => consultancyInputRef.current?.focus(), 0);
-      }
-      return next;
-    });
-  }
-
   async function onUpdateStatus(nextStatus: string) {
     const next = (nextStatus || "").trim();
     if (!next || next === status) return;
@@ -736,6 +1062,35 @@ export function OfferDetail(
       setStatusUpdate({ status: "idle" });
     } catch (error) {
       setStatusUpdate({ status: "error", message: error instanceof Error ? error.message : "Unknown error" });
+    }
+  }
+
+  async function onSaveApprovedVehicles(
+    selection: Array<{ vehicle_id: string; count: number }>,
+  ) {
+    setApprovedSave({ status: "saving" });
+    try {
+      const res = await fetch(`/api/offers/${id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ approved_vehicles: selection }),
+      });
+      const json = (await res.json().catch(() => null)) as
+        | { ok: true }
+        | { ok: false; error: string }
+        | null;
+      if (!json) throw new Error("Geçersiz yanıt");
+      if (!res.ok || (json as any).ok === false) throw new Error((json as any).error ?? `HTTP ${res.status}`);
+
+      const fresh = await fetchDetail();
+      setState({ status: "success", data: fresh });
+      setApprovedSave({ status: "saved", at: Date.now() });
+      window.setTimeout(() => setApprovedSave({ status: "idle" }), 4000);
+    } catch (error) {
+      setApprovedSave({
+        status: "error",
+        message: error instanceof Error ? error.message : "Bilinmeyen hata",
+      });
     }
   }
 
@@ -777,16 +1132,25 @@ export function OfferDetail(
       const credit_term_months = r.credit_term_months.trim() ? Number(r.credit_term_months.trim()) : null;
       const credit_interest_rate = r.credit_interest_rate.trim() ? parsePercentInput(r.credit_interest_rate) : null;
 
+      const vehicleFields = {
+        vehicle_id: r.vehicle_id || null,
+        model_year: r.model_year ? Number(r.model_year) : null,
+        vehicle_count: Number(digitsOnly(r.vehicle_count)) || 1,
+        reference_price: r.reference_price.trim() ? parseTryCurrencyInput(r.reference_price) : null,
+      };
+
       if (!cashRaw && !creditRaw) {
         return {
           id: r.id,
           dealer_id: r.dealer_id,
+          ...vehicleFields,
           dealer_price: null,
           cash_price: null,
           credit_price: null,
           credit_amount: null,
           credit_term_months: null,
           credit_interest_rate: null,
+          note: r.note.trim() || null,
           is_selected: r.is_selected,
         };
       }
@@ -804,41 +1168,27 @@ export function OfferDetail(
       return {
         id: r.id,
         dealer_id: r.dealer_id,
+        ...vehicleFields,
         dealer_price,
         cash_price: cash,
         credit_price: credit,
         credit_amount,
         credit_term_months,
         credit_interest_rate,
+        note: r.note.trim() || null,
         is_selected: r.is_selected,
       };
     });
 
-    // Validate vehicle count before saving dealer prices.
-    const vcRaw = (vehicleCountInput || "").trim();
-    const vcDigits = digitsOnly(vcRaw);
-    const vcNumber = Number(vcDigits);
-    if (!Number.isFinite(vcNumber) || vcNumber <= 0) {
+    if (items.some((item) => item.vehicle_count <= 0)) {
       setSaveState({ status: "error", message: "Araç adedi 1+ olmalı" });
       return;
     }
 
     setSaveState({ status: "saving" });
     try {
-      // Persist vehicle_count together with dealer prices.
-      const vc = Math.trunc(vcNumber);
-      {
-        const resVc = await fetch(`/api/offers/${id}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ vehicle_count: vc }),
-        });
-        const jsonVc = (await resVc.json().catch(() => null)) as any;
-        if (!jsonVc || jsonVc.ok === false) {
-          throw new Error(typeof jsonVc?.error === "string" ? jsonVc.error : "Araç adedi kaydedilemedi");
-        }
-      }
-
+      // The offer header (vehicle, total count, reference) is derived from the
+      // rows server-side, so saving the rows is the whole save.
       const res = await fetch(`/api/offers/${id}/dealer-prices`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -854,8 +1204,6 @@ export function OfferDetail(
 
       const fresh = await fetchDetail();
       setState({ status: "success", data: fresh });
-      const vehicleCountNumber = toNumber((fresh.offer as any).vehicle_count);
-      setVehicleCountInput(typeof vehicleCountNumber === "number" ? String(Math.trunc(vehicleCountNumber)) : "");
       setSaveState({ status: "saved", at: Date.now() });
     } catch (error) {
       setSaveState({
@@ -865,602 +1213,1195 @@ export function OfferDetail(
     }
   }
 
-  return (
-    <div ref={docRef} className={styles.doc}>
-      <div
-        className={styles.noPrint}
-        style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}
-      >
-        <Link className="nexa-nav-link" href="/offers">
-          ← Liste
-        </Link>
-      </div>
+  const groupCount = vehicleGroups.length;
 
-      <header className={styles.header}>
-        <div style={{ display: "grid", gap: 6 }}>
-          <div className={styles.brand}>
-            <div className={styles.logoWrap}>
-              <Image
-                className={styles.logo}
-                src="/nexa-berk-yardimoglu-logo.svg"
-                alt="Nexa"
-                width={360}
-                height={120}
-                priority
-              />
-            </div>
-          </div>
-        </div>
+  // Çok araçlı tekliflerde toplam tutarı karar panelinde göstermiyoruz: müşteri
+  // araçlardan yalnızca birini seçebildiği için "tümü seçilirse" toplamı yanıltıcı
+  // oluyor. Araç bazındaki avantaj/danışmanlık/net karşılaştırma tablosunda duruyor.
+  const hideAggregateFigures = isMultiVehicle && offerHasAdvantage;
+  const dealerRowCount = formRows?.length ?? offerDealerPrices.length;
+  const totalVehicleCount = computed?.totalVehicleCount ?? vehicleCount ?? 0;
 
-        <div className={styles.meta}>
-          <div className={styles.metaLabel}>Teklif No</div>
-          <div className={styles.metaValue}>{offerNo || id}</div>
-          <div className={styles.metaLabel}>Tarih: {createdAt}</div>
-          <div className={styles.noPrint} style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
-            <input
-              className={styles.input}
-              type="date"
-              value={offerDateInput}
-              onChange={(e) => {
-                setOfferDateInput(e.target.value);
-                setOfferDateSave({ status: "idle" });
-              }}
-              aria-label="Teklif tarihi"
-              title="Teklif tarihini manuel güncelle"
-              style={{ width: 170 }}
-            />
+  const scopeLine = [
+    isMultiVehicle ? `${groupCount} araç tipi` : "",
+    totalVehicleCount > 0 ? `${totalVehicleCount} adet` : "",
+    dealerRowCount > 0 ? `${dealerRowCount} bayi fiyatı` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const statusValue = status || "draft";
+  const docTitle = isMultiVehicle
+    ? "Filo Alım Fiyat Araştırması Sonuç Raporu"
+    : "Araç Alım Fiyat Araştırması Sonuç Raporu";
+  const sourceResearchId = getString(offer, "source_research_id");
+
+  // Bayi adları yalnızca panelde görünür; müşteri belgesinde "Bayi 1, 2…" yazar.
+  const dealersById = new Map<string, OfferRow>();
+  for (const d of state.data.dealers ?? []) {
+    const did = getString(d, "id");
+    if (did) dealersById.set(did, d);
+  }
+
+  function dealerRealName(dealerId: string): string {
+    const d = dealersById.get(dealerId);
+    if (!d) return "";
+    const name = getString(d, "dealer_name");
+    const city = getString(d, "city");
+    if (!name) return city;
+    return city ? `${name} (${city})` : name;
+  }
+
+  /** "RENAULT Duster" + "Evolution Turbo Tce" — belgedeki iki satırlı araç adı. */
+  function groupVehicleParts(vehicleId: string): { name: string; sub: string } {
+    const v = groupVehicleRow(vehicleId);
+    const name = v ? [getString(v, "brand"), getString(v, "model")].filter(Boolean).join(" ") : "";
+    if (!name) return { name: groupVehicleLabel(vehicleId), sub: "" };
+    return { name, sub: getString(v, "package_name") };
+  }
+
+  // Ücret kutusu: elle girilmiş bir tutar varsa ya da kullanıcı "Elle gir"i seçtiyse açık.
+  const consultancyIsManual = consultancyOverride.trim() !== "";
+  const showFeeInput = consultancyIsManual || feeManualOpen;
+  const autoConsultancyTotal = sumGroupTotals(vehicleGroups, null).consultancyTotal;
+
+  const feeHint = consultancyIsManual
+    ? "elle girildi · KDV hariç"
+    : isMultiVehicle
+      ? "araç başına ayrı · KDV hariç"
+      : "%20 × avantaj · KDV hariç";
+
+  function onDownloadPdf() {
+    if (printMode === "modal") {
+      const url = `/offers/${id}?autoprint=1&onepage=1&title=${encodeURIComponent(pdfBaseName)}`;
+      window.open(url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    void preparePrint(pdfBaseName).then(async (cleanup) => {
+      await waitForPrintTitlePropagation();
+      window.print();
+      return cleanup;
+    });
+  }
+
+  function onSavePrices() {
+    setSaveState({ status: "idle" });
+    void (async () => {
+      try {
+        await onSave();
+      } catch (error) {
+        setSaveState({
+          status: "error",
+          message: error instanceof Error ? error.message : "Unknown error",
+        });
+      }
+    })();
+  }
+
+  function onSaveManualFee() {
+    const n = parseTryCurrencyInput(consultancyOverride);
+    if (typeof n !== "number") {
+      setConsultancyOverrideSave({ status: "error", message: "Tutar girin" });
+      return;
+    }
+    void (async () => {
+      try {
+        await onSaveConsultancyOverride(n);
+      } catch (error) {
+        setConsultancyOverrideSave({
+          status: "error",
+          message: error instanceof Error ? error.message : "Unknown error",
+        });
+      }
+    })();
+  }
+
+  function onAutoFee() {
+    setFeeManualOpen(false);
+    setConsultancyOverride("");
+    void (async () => {
+      try {
+        await onSaveConsultancyOverride(null);
+      } catch (error) {
+        setConsultancyOverrideSave({
+          status: "error",
+          message: error instanceof Error ? error.message : "Unknown error",
+        });
+      }
+    })();
+  }
+
+  function setApprovedCount(vehicleId: string, next: string) {
+    setApprovedCounts((prev) => ({ ...prev, [vehicleId]: next }));
+    setApprovedSave({ status: "idle" });
+  }
+
+  // Durum, tarih ve ücret: onaylı teklifte "Müşteri ne aldı?" yanında, diğerlerinde tek sırada.
+  const settingsSections = (
+    <>
+      <section className={`${ui.section} ${styles.sideSection}`} aria-labelledby="offer-status-title">
+        <h2 id="offer-status-title" className={styles.h2s}>
+          Durumu değiştir
+        </h2>
+        <div role="group" aria-label="Teklif durumu" className={styles.opts}>
+          {STATUS_OPTIONS.map(([value, label]) => (
             <button
+              key={value}
               type="button"
-              className={styles.inlineButtonSecondary}
-              onClick={() => void onSaveOfferDate(offerDateInput)}
-              disabled={offerDateSave.status === "saving"}
-              style={{ padding: "8px 10px" }}
+              className={styles.opt}
+              aria-pressed={statusValue === value}
+              disabled={statusUpdate.status === "saving"}
+              onClick={() => void onUpdateStatus(value)}
             >
-              {offerDateSave.status === "saving" ? "Kaydediliyor…" : "Tarihi Kaydet"}
+              {label}
             </button>
-          </div>
-          {offerDateSave.status === "error" ? (
-            <div style={{ color: "#b91c1c", fontSize: 12 }}>{offerDateSave.message}</div>
-          ) : offerDateSave.status === "saved" ? (
-            <div style={{ color: "#166534", fontSize: 12 }}>Tarih kaydedildi.</div>
-          ) : null}
-          <div style={{ display: "grid", gap: 6, justifyItems: "end" }}>
-            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
-              <button
-                type="button"
-                onClick={() => {
-                  if (printMode === "modal") {
-                    const url = `/offers/${id}?autoprint=1&onepage=1&title=${encodeURIComponent(pdfBaseName)}`;
-                    window.open(url, "_blank", "noopener,noreferrer");
-                    return;
-                  }
-                  void preparePrint(pdfBaseName).then(() => window.print());
-                }}
-                className={`${styles.primaryButton} ${styles.noPrint}`}
-                style={{ padding: "8px 10px" }}
-              >
-                PDF İndir
-              </button>
-              <button
-                type="button"
-                onClick={() => void onSendEmail()}
-                className={`${styles.inlineButtonSecondary} ${styles.noPrint}`}
-                style={{ padding: "8px 10px" }}
-                disabled={emailState.status === "sending"}
-                title={emailState.status === "sending" ? "Gönderiliyor…" : "Teklifi e-posta ile gönder"}
-              >
-                {emailState.status === "sending" ? "E-Posta…" : "E-Posta Gönder"}
-              </button>
-              <select
-                className={styles.noPrint}
-                value={status || "draft"}
-                onChange={(e) => void onUpdateStatus(e.target.value)}
-                disabled={statusUpdate.status === "saving"}
-                style={{
-                  padding: "8px 10px",
-                  borderRadius: 12,
-                  border: "1px solid rgba(15, 23, 42, 0.18)",
-                  font: "inherit",
-                  background: "white",
-                }}
-                aria-label="Teklif durumu"
-              >
-                <option value="draft">Taslak</option>
-                <option value="sent">Müşteriye Gönderildi</option>
-                <option value="approved">Onaylandı</option>
-                <option value="rejected">Reddedildi</option>
-              </select>
-            </div>
-            <div className={statusBadgeClass(status)}>{status || "-"}</div>
-            {statusUpdate.status === "error" ? (
-              <div style={{ color: "#b91c1c", fontSize: 12 }}>{statusUpdate.message}</div>
-            ) : null}
-            {emailState.status === "error" ? (
-              <div style={{ color: "#b91c1c", fontSize: 12 }}>{emailState.message}</div>
-            ) : emailState.status === "sent" ? (
-              <div style={{ color: "#166534", fontSize: 12 }}>E-posta gönderildi.</div>
-            ) : null}
-          </div>
+          ))}
         </div>
-      </header>
-
-      <section className={styles.section}>
-        <h3 className={styles.sectionTitle}>Müşteri Bilgileri</h3>
-        <div className={styles.card}>
-          <div className={styles.kv}>
-            <div className={styles.k}>Müşteri</div>
-            <div className={styles.vStrong}>{customerName || "-"}</div>
-          </div>
-          <div className={styles.kv}>
-            <div className={styles.k}>Vergi / TCKN</div>
-            <div>{customerTaxOrId || "-"}</div>
-          </div>
-          <div className={styles.kv}>
-            <div className={styles.k}>Vergi Dairesi</div>
-            <div>{customerTaxOffice || "-"}</div>
-          </div>
-        </div>
+        <span className={ui.note}>
+          {statusUpdate.status === "saving" ? "Kaydediliyor…" : "Seçtiğiniz durum hemen kaydedilir."}
+        </span>
+        {statusUpdate.status === "error" ? (
+          <span className="nexa-alert is-error">{statusUpdate.message}</span>
+        ) : null}
       </section>
 
-      <section className={styles.section}>
-        <h3 className={styles.sectionTitle}>Araç Bilgileri</h3>
-        <div className={styles.card}>
-          <div className={styles.kv}>
-            <div className={styles.k}>Araç</div>
-            <div className={styles.vStrong}>{vehicleLabel || "-"}</div>
-          </div>
-          <div className={styles.kv}>
-            <div className={styles.k}>Adet</div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <div>
-                {isVehicleCountEditing ? (
+      <section className={`${ui.section} ${styles.sideSection}`} aria-labelledby="offer-date-title">
+        <h2 id="offer-date-title" className={styles.h2s}>
+          Teklif tarihi
+        </h2>
+        <input
+          className={ui.input}
+          type="date"
+          value={offerDateInput}
+          onChange={(e) => {
+            setOfferDateInput(e.target.value);
+            setOfferDateSave({ status: "idle" });
+          }}
+          aria-label="Teklif tarihi"
+          title="Teklif tarihini güncelle"
+        />
+        <button
+          type="button"
+          className={`${ui.btn} ${ui.btnSecondary}`}
+          onClick={() => void onSaveOfferDate(offerDateInput)}
+          disabled={offerDateSave.status === "saving"}
+        >
+          {offerDateSave.status === "saving" ? "Kaydediliyor…" : "Tarihi kaydet"}
+        </button>
+        {offerDateSave.status === "error" ? (
+          <span className="nexa-alert is-error">{offerDateSave.message}</span>
+        ) : offerDateSave.status === "saved" ? (
+          <span className="nexa-alert is-success">Tarih kaydedildi.</span>
+        ) : null}
+      </section>
+
+      <section className={`${ui.section} ${styles.sideSection}`} aria-labelledby="offer-fee-title">
+        <h2 id="offer-fee-title" className={styles.h2s}>
+          Danışmanlık ücreti
+        </h2>
+        {isMultiVehicle ? (
+          <p className={ui.note}>
+            Birden fazla araç bulunduğu için danışmanlık ücreti her araç için ayrı hesaplanır.
+          </p>
+        ) : (
+          <>
+            <div role="group" aria-label="Ücret hesaplama" className={styles.optStack}>
+              <button
+                type="button"
+                className={styles.opt}
+                aria-pressed={!showFeeInput}
+                disabled={consultancyOverrideSave.status === "saving"}
+                onClick={onAutoFee}
+                title="Otomatik hesaba dön (%20 × avantaj)"
+              >
+                <span className={styles.optTitle}>Otomatik</span>
+                <span className={styles.optSub}>%20 × avantaj · {formatMoney(autoConsultancyTotal ?? null)}</span>
+              </button>
+              <button
+                type="button"
+                className={styles.opt}
+                aria-pressed={showFeeInput}
+                onClick={() => {
+                  setFeeManualOpen(true);
+                  requestAnimationFrame(() => consultancyInputRef.current?.focus());
+                }}
+              >
+                <span className={styles.optTitle}>Elle gir</span>
+                <span className={styles.optSub}>pazarlıkla değişen ücret için</span>
+              </button>
+            </div>
+            {showFeeInput ? (
+              <>
+                <label className={ui.fieldLabel}>
+                  Toplam ücret (₺, KDV hariç)
                   <input
-                    ref={vehicleCountInputRef}
-                    className={`${styles.input} ${styles.noPrint}`}
+                    ref={consultancyInputRef}
+                    className={`${ui.input} ${styles.ctlNum}`}
                     inputMode="numeric"
-                    value={vehicleCountInput}
-                    onChange={(e) => {
-                      setVehicleCountInput(e.target.value);
-                      setVehicleCountSave({ status: "idle" });
-                    }}
-                    aria-label="Araç adedi"
-                    style={{ width: 80 }}
-                    placeholder="Adet"
-                  />
-                ) : (
-                  <span>{vehicleCount ?? "-"}</span>
-                )}
-              </div>
-              <button
-                type="button"
-                className={`${styles.iconButtonSubtle} ${styles.noPrint}`}
-                onClick={() => {
-                  const current = toNumber(vehicleCount);
-                  const nextValue =
-                    typeof current === "number" ? String(Math.trunc(current)) : vehicleCountInput || "1";
-                  setVehicleCountInput(nextValue);
-                  setVehicleCountSave({ status: "idle" });
-                  setIsVehicleCountEditing(true);
-                  queueMicrotask(() => {
-                    if (vehicleCountInputRef.current) {
-                      vehicleCountInputRef.current.focus();
-                      vehicleCountInputRef.current.select();
+                    value={consultancyOverride}
+                    placeholder={
+                      typeof computed?.consultancyTotal === "number"
+                        ? formatTryCurrencyInput(String(Math.round(computed.consultancyTotal)))
+                        : "Otomatik"
                     }
-                  });
-                }}
-                title="Araç adedini düzenle"
-                aria-label="Araç adedini düzenle"
-              >
-                <svg
-                  className={styles.icon}
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                  aria-hidden="true"
+                    aria-label="Danışmanlık ücreti"
+                    onChange={(e) => {
+                      setConsultancyOverrideSave({ status: "idle" });
+                      setConsultancyOverride(formatTryCurrencyInput(e.target.value));
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className={`${ui.btn} ${ui.btnSecondary}`}
+                  disabled={consultancyOverrideSave.status === "saving"}
+                  onClick={onSaveManualFee}
                 >
-                  <path
-                    d="M12 20h9"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4 11.5-11.5Z"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </button>
+                  {consultancyOverrideSave.status === "saving" ? "Kaydediliyor…" : "Ücreti kaydet"}
+                </button>
+              </>
+            ) : null}
+            {consultancyOverrideSave.status === "saved" ? (
+              <span className="nexa-alert is-success">Kaydedildi</span>
+            ) : null}
+            {consultancyOverrideSave.status === "error" ? (
+              <span className="nexa-alert is-error">{consultancyOverrideSave.message}</span>
+            ) : null}
+          </>
+        )}
+      </section>
+    </>
+  );
+
+  return (
+    <div className={`${ui.page} ${styles.root}${printMode === "modal" ? ` ${styles.inModal}` : ""}`}>
+      <div className={`${styles.screen} ${styles.noPrint}`}>
+        {printMode === "page" ? (
+          <Link href="/offers" className={styles.back}>
+            ← Teklifler
+          </Link>
+        ) : null}
+
+        <div className={ui.head}>
+          <div className={ui.titleBox}>
+            <div className={styles.titleRow}>
+              <h1 className={ui.h1}>
+                {offerNo || "Teklif"} · {customerName}
+              </h1>
+              <span className={`${ui.status} ${statusChipClass(status)}`}>{statusLabel(status)}</span>
             </div>
-          </div>
-          <div className={styles.kv}>
-            <div className={styles.k}>Renk</div>
-            <div>{vehicleColor || "-"}</div>
-          </div>
-        </div>
-      </section>
-
-      <section className={styles.section}>
-        <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
-          <h3 className={styles.sectionTitle} style={{ marginBottom: 0 }}>
-            Teklif Bilgileri
-          </h3>
-          <div className={styles.metaLabel}>
-            Referans: {computed?.hasCustomerPrice ? "Müşteri fiyatı" : "En yüksek bayi"}
+            <span className={ui.meta}>
+              Teklif {createdAt}
+              {scopeLine ? ` · ${scopeLine}` : ""}
+              {sourceResearchId ? (
+                <>
+                  {" · "}
+                  <Link href={`/price-researches/${sourceResearchId}`} className={styles.metaLink}>
+                    Kaynak taslak
+                  </Link>
+                </>
+              ) : null}
+            </span>
           </div>
         </div>
 
-        <div className={styles.tableWrap} style={{ marginTop: 8 }}>
-          <table className={styles.table}>
-            <thead>
-              <tr className={styles.tableHeaderRow}>
-                <th className={styles.th}>Sıra</th>
-                <th className={styles.th}>Yetkili Satıcılar</th>
-                <th className={styles.th}>Nakit Fiyat</th>
-                <th className={styles.th}>Kredili Fiyat</th>
-                <th className={styles.th}>Kredi Tutarı</th>
-                <th className={styles.th}>Vade</th>
-                <th className={styles.th}>Faiz</th>
-                <th className={styles.th}>Seç</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(formRows ?? []).map((row, index) => {
-                const cashValue = row.cash_price;
-                const creditValue = row.credit_price;
-                const selected = row.is_selected;
-                const dealerName = `Bayi ${index + 1}`;
-                return (
-                  <tr
-                    key={row.dealer_id}
-                    className={`${styles.tr} ${selected ? styles.trSelected : ""}`}
-                  >
-                    <td className={styles.td}>{index + 1}</td>
-                    <td className={styles.td}>{dealerName}</td>
-                    <td className={styles.td}>
-                      <span className={styles.printOnly}>{cashValue || "-"}</span>
-                      <input
-                        className={`${styles.input} ${styles.noPrint}`}
-                        inputMode="numeric"
-                        value={cashValue}
-                        placeholder="0"
-                        onChange={(e) => {
-                          const next = formatTryCurrencyInput(e.target.value);
-                          setFormRows((prev) => {
-                            if (!prev) return prev;
-                            return prev.map((p) =>
-                              p.dealer_id === row.dealer_id ? { ...p, cash_price: next } : p,
-                            );
-                          });
-                        }}
-                      />
-                    </td>
-                    <td className={styles.td}>
-                      <span className={styles.printOnly}>{creditValue || "-"}</span>
-                      <input
-                        className={`${styles.input} ${styles.noPrint}`}
-                        inputMode="numeric"
-                        value={creditValue}
-                        placeholder="0"
-                        onChange={(e) => {
-                          const next = formatTryCurrencyInput(e.target.value);
-                          setFormRows((prev) => {
-                            if (!prev) return prev;
-                            return prev.map((p) =>
-                              p.dealer_id === row.dealer_id ? { ...p, credit_price: next } : p,
-                            );
-                          });
-                        }}
-                      />
-                    </td>
-                    <td className={styles.td}>
-                      <span className={styles.printOnly}>{row.credit_amount || "-"}</span>
-                      <input
-                        className={`${styles.input} ${styles.noPrint}`}
-                        inputMode="numeric"
-                        value={row.credit_amount}
-                        placeholder="-"
-                        onChange={(e) => {
-                          const next = formatTryCurrencyInput(e.target.value);
-                          setFormRows((prev) => {
-                            if (!prev) return prev;
-                            return prev.map((p) =>
-                              p.dealer_id === row.dealer_id ? { ...p, credit_amount: next } : p,
-                            );
-                          });
-                        }}
-                      />
-                    </td>
-                    <td className={styles.td}>
-                      <span className={styles.printOnly}>
-                        {row.credit_term_months ? `${row.credit_term_months} ay` : "-"}
-                      </span>
-                      <select
-                        className={`${styles.input} ${styles.noPrint}`}
-                        value={row.credit_term_months}
-                        onChange={(e) => {
-                          const next = e.target.value;
-                          setFormRows((prev) => {
-                            if (!prev) return prev;
-                            return prev.map((p) =>
-                              p.dealer_id === row.dealer_id ? { ...p, credit_term_months: next } : p,
-                            );
-                          });
-                        }}
-                      >
-                        <option value="">-</option>
-                        {Array.from({ length: 60 }, (_, i) => i + 1).map((m) => (
-                          <option key={m} value={String(m)}>
-                            {m} ay
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className={styles.td}>
-                      <span className={styles.printOnly}>{row.credit_interest_rate || "-"}</span>
-                      <input
-                        className={`${styles.input} ${styles.noPrint}`}
-                        inputMode="numeric"
-                        value={row.credit_interest_rate}
-                        placeholder="%0"
-                        onChange={(e) => {
-                          const next = formatPercentInput(e.target.value);
-                          setFormRows((prev) => {
-                            if (!prev) return prev;
-                            return prev.map((p) =>
-                              p.dealer_id === row.dealer_id ? { ...p, credit_interest_rate: next } : p,
-                            );
-                          });
-                        }}
-                      />
-                    </td>
-                    <td className={styles.td}>
-                      <span className={styles.printOnly}>{selected ? "Evet" : "Hayır"}</span>
-                      <input
-                        className={styles.noPrint}
-                        type="checkbox"
-                        checked={selected}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setFormRows((prev) => {
-                            if (!prev) return prev;
-                            return prev.map((p) =>
-                              p.dealer_id === row.dealer_id
-                                ? { ...p, is_selected: checked }
-                                : { ...p, is_selected: checked ? false : p.is_selected },
-                            );
-                          });
-                        }}
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        <div className={styles.actions}>
-          <button
-            type="button"
-            className={styles.primaryButton}
-            onClick={() => {
-              setSaveState({ status: "idle" });
-              void (async () => {
-                try {
-                  await onSave();
-                } catch (error) {
-                  setSaveState({
-                    status: "error",
-                    message: error instanceof Error ? error.message : "Unknown error",
-                  });
-                }
-              })();
-            }}
-            disabled={saveState.status === "saving"}
-          >
-            {saveState.status === "saving" ? "Kaydediliyor…" : "Kaydet"}
+        <div role="toolbar" aria-label="Teklif işlemleri" className={ui.toolbar}>
+          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={onDownloadPdf}>
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M8 2v8M4.5 6.8L8 10.3l3.5-3.5M2.5 13.5h11" />
+            </svg>
+            PDF olarak indir
           </button>
-
           <button
             type="button"
-            className={`${styles.iconButtonSubtle} ${styles.noPrint}`}
-            aria-label={
-              isConsultancyEditing
-                ? "Danışmanlık ücreti düzenlemeyi kapat"
-                : "Danışmanlık ücretini düzenle"
-            }
-            onClick={toggleConsultancyEditor}
+            className={`${ui.btn} ${ui.btnSecondary}`}
+            onClick={() => void onSendEmail()}
+            disabled={emailState.status === "sending"}
+            title="Teklifi e-posta ile gönder"
           >
-            {isConsultancyEditing ? (
-              <svg
-                className={styles.icon}
-                viewBox="0 0 24 24"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                aria-hidden="true"
-              >
-                <path
-                  d="M6 6L18 18M18 6L6 18"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                />
-              </svg>
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+              <rect x="1.5" y="3" width="13" height="10" rx="1.5" />
+              <path d="M2 4l6 5 6-5" />
+            </svg>
+            {emailState.status === "sending" ? "Gönderiliyor…" : "E-posta ile gönder"}
+          </button>
+        </div>
+
+        {emailState.status === "error" || emailState.status === "sent" ? (
+          <div className={styles.alerts} role="status">
+            {emailState.status === "error" ? (
+              <span className="nexa-alert is-error">{emailState.message}</span>
             ) : (
-              <svg
-                className={styles.icon}
-                viewBox="0 0 24 24"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                aria-hidden="true"
-              >
-                <path
-                  d="M12 20h9"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4 11.5-11.5Z"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinejoin="round"
-                />
-              </svg>
+              <span className="nexa-alert is-success">E-posta gönderildi.</span>
             )}
-          </button>
+          </div>
+        ) : null}
 
-          {saveState.status === "saved" ? (
-            <span className={styles.successText}>Kaydedildi.</span>
-          ) : null}
-          {saveState.status === "error" ? (
-            <span className={styles.errorText}>{saveState.message}</span>
-          ) : null}
+        <div className={ui.kpis}>
+          <div className={ui.kpi}>
+            <span className={ui.kpiLabel}>Toplam avantaj</span>
+            <span className={`${ui.kpiValue} ${offerHasAdvantage ? "" : styles.kpiSmall}`}>
+              {offerHasAdvantage ? formatMoney(computed?.totalAdvantage ?? null) : NO_ADVANTAGE_SHORT}
+            </span>
+            <span className={ui.kpiHint}>
+              {isMultiVehicle ? "tümü alınırsa · referans fiyata göre" : "referans fiyata göre"}
+            </span>
+          </div>
+          <div className={ui.kpi}>
+            <span className={ui.kpiLabel}>Danışmanlık ücreti</span>
+            <span className={ui.kpiValue}>{formatMoney(computed?.consultancyTotal ?? null)}</span>
+            <span className={ui.kpiHint}>{feeHint}</span>
+          </div>
+          <div className={`${ui.kpi} ${styles.kpiDark}`}>
+            <span className={ui.kpiLabel}>Müşterinin net kazancı</span>
+            <span className={`${ui.kpiValue} ${offerHasAdvantage ? "" : styles.kpiSmall}`}>
+              {offerHasAdvantage ? formatMoney(computed?.netTotalAdvantage ?? null) : NO_ADVANTAGE_SHORT}
+            </span>
+            <span className={ui.kpiHint}>{isMultiVehicle ? "tümü alınırsa" : "avantaj − ücret"}</span>
+          </div>
+          <div className={ui.kpi}>
+            <span className={ui.kpiLabel}>Kapsam</span>
+            <span className={ui.kpiValue}>{totalVehicleCount} araç</span>
+            <span className={ui.kpiHint}>
+              {[isMultiVehicle ? `${groupCount} araç tipi` : "", `${dealerRowCount} bayi fiyatı`]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </div>
         </div>
-      </section>
 
-      <section className={styles.section}>
-        <h3 className={styles.sectionTitle}>Değerlendirme Özeti</h3>
-        <div className={styles.summary}>
-          <div style={{ marginBottom: 10, color: "rgba(17,24,39,0.85)", lineHeight: 1.45 }}>
-            Yetkili satıcı teklifleri arasında yapılan karşılaştırma sonucunda araç başına {formatMoney(computed?.vehicleAdvantage ?? null)} düzeyinde bir avantaj sağlanmıştır. Danışmanlık hizmet bedeli düşüldükten sonra müşteriye kalan net avantaj {formatMoney(computed?.netTotalAdvantage ?? null)} olup, bu çalışma en uygun koşullarla satın alma yapabilmeniz için optimize edilmiştir.
-          </div>
-          <div className={styles.summaryRow}>
-            <span>Araç Başı Avantaj</span>
-            <span>{formatMoney(computed?.vehicleAdvantage ?? null)}</span>
-          </div>
-          <div className={styles.summaryRow}>
-            <span>Toplam Avantaj</span>
-            <span>{formatMoney(computed?.totalAdvantage ?? null)}</span>
-          </div>
-          <div className={styles.summaryRow}>
-            <span>Danışmanlık Ücreti</span>
-            <span className={styles.summaryRight}>
-              <span>{formatMoney(computed?.consultancyTotal ?? null)}</span>
+        <section className={ui.section} aria-labelledby="offer-vehicles-title">
+          <div className={ui.sectionHead}>
+            <h2 id="offer-vehicles-title" className={ui.h2}>
+              Araçlar ve en uygun bayiler
+            </h2>
+            <span className={ui.sectionSub}>
+              Bayi adları yalnızca panelde görünür; müşteri dosyasında &quot;Bayi 1&quot; yazar.
             </span>
           </div>
 
-          {isConsultancyEditing ? (
-            <div className={`${styles.summaryEditRow} ${styles.noPrint}`}>
-              <input
-                className={styles.inlineInput}
-                ref={consultancyInputRef}
-                value={consultancyOverride}
-                inputMode="numeric"
-                onChange={(e) => {
-                  setConsultancyOverrideSave({ status: "idle" });
-                  setConsultancyOverride(formatTryCurrencyInput(e.target.value));
-                }}
-                placeholder="15.000₺"
-                aria-label="Danışmanlık ücreti manuel"
-              />
-              <button
-                type="button"
-                className={styles.inlineButton}
-                disabled={consultancyOverrideSave.status === "saving"}
-                onClick={() => {
-                  const n = parseTryCurrencyInput(consultancyOverride);
-                  if (typeof n !== "number") {
-                    setConsultancyOverrideSave({ status: "error", message: "Tutar girin" });
-                    return;
-                  }
+          {vehicleGroups.length === 0 ? (
+            <p className={ui.note}>Bu teklifte bayi fiyatı yok.</p>
+          ) : (
+            <>
+              <div className={`${styles.innerWrap} ${ui.onlyDesktop}`}>
+                <table className={`${ui.tableFluid} ${styles.sumTable}`}>
+                  <thead>
+                    <tr>
+                      <th scope="col" style={{ width: "29%" }}>Araç</th>
+                      <th scope="col" style={{ width: "21%" }}>En uygun bayi</th>
+                      <th scope="col" className={ui.right}>En uygun fiyat</th>
+                      <th scope="col" className={ui.right}>Adet</th>
+                      <th scope="col" className={ui.right}>Avantaj</th>
+                      <th scope="col" className={ui.right}>Danışmanlık</th>
+                      <th scope="col" className={ui.right}>Net avantaj</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {vehicleGroups.map((group, index) => {
+                      const parts = groupVehicleParts(group.vehicleId);
+                      const year = groupVehicleYear(group.vehicleId);
+                      const best = group.best;
+                      const bestName = best ? dealerRealName(best.item.dealer_id) : "";
+                      const priced = group.items.filter((i) => i.price !== null).length;
+                      const groupHasAdvantage = hasAdvantage(group.calc.totalAdvantage);
+                      return (
+                        <tr key={`sum-${group.vehicleId || index}`}>
+                          <td>
+                            <div className={ui.cellStack}>
+                              <span className={ui.strong}>{parts.name}</span>
+                              <span className={ui.sub}>
+                                {[
+                                  parts.sub,
+                                  year,
+                                  group.referencePrice !== null ? `referans ${formatMoney(group.referencePrice)}` : "",
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </span>
+                            </div>
+                          </td>
+                          <td>
+                            {best ? (
+                              <div className={ui.cellStack}>
+                                <span className={ui.semibold}>{bestName || "Bayi 1"}</span>
+                                <span className={`${ui.sub} ${styles.clamp2}`} title={best.item.note.trim() || undefined}>
+                                  {[priced > 1 ? `${priced} fiyat içinde en uygun` : "", best.item.note.trim()]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className={ui.muted}>Fiyat yok</span>
+                            )}
+                          </td>
+                          <td className={`${ui.right} ${ui.num} ${styles.bestPrice}`}>
+                            {formatMoney(group.minPrice ?? null)}
+                          </td>
+                          <td className={`${ui.right} ${ui.num}`}>{group.vehicleCount}</td>
+                          <td className={`${ui.right} ${ui.num}`}>
+                            {groupHasAdvantage ? (
+                              <div className={ui.cellStackRight}>
+                                <span className={ui.semibold}>{formatMoney(group.calc.totalAdvantage ?? null)}</span>
+                                <span className={ui.sub}>
+                                  {formatNumber(group.calc.vehicleAdvantage)} × {group.vehicleCount}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className={ui.muted}>{NO_ADVANTAGE_SHORT}</span>
+                            )}
+                          </td>
+                          <td className={`${ui.right} ${ui.num}`}>
+                            {groupHasAdvantage ? formatMoney(group.calc.consultancyTotal ?? null) : "—"}
+                          </td>
+                          <td className={`${ui.right} ${ui.num} ${ui.strong}`}>
+                            {groupHasAdvantage ? (
+                              formatMoney(group.calc.netTotalAdvantage ?? null)
+                            ) : (
+                              <span className={ui.muted}>{NO_ADVANTAGE_SHORT}</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  {isMultiVehicle ? (
+                    <tfoot>
+                      <tr>
+                        <td>Tümü seçilirse</td>
+                        <td />
+                        <td />
+                        <td className={`${ui.right} ${ui.num}`}>{totalVehicleCount}</td>
+                        <td className={`${ui.right} ${ui.num}`}>
+                          {offerHasAdvantage ? formatMoney(computed?.totalAdvantage ?? null) : NO_ADVANTAGE_SHORT}
+                        </td>
+                        <td className={`${ui.right} ${ui.num}`}>
+                          {offerHasAdvantage ? formatMoney(computed?.consultancyTotal ?? null) : "—"}
+                        </td>
+                        <td className={`${ui.right} ${ui.num} ${styles.bestPrice}`}>
+                          {offerHasAdvantage ? formatMoney(computed?.netTotalAdvantage ?? null) : NO_ADVANTAGE_SHORT}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  ) : null}
+                </table>
+              </div>
 
-                  void (async () => {
-                    try {
-                      await onSaveConsultancyOverride(n);
-                    } catch (error) {
-                      setConsultancyOverrideSave({
-                        status: "error",
-                        message: error instanceof Error ? error.message : "Unknown error",
-                      });
+              <div className={`${styles.sumCards} ${ui.onlyMobile}`}>
+                {vehicleGroups.map((group, index) => {
+                  const parts = groupVehicleParts(group.vehicleId);
+                  const best = group.best;
+                  const bestName = best ? dealerRealName(best.item.dealer_id) : "";
+                  const groupHasAdvantage = hasAdvantage(group.calc.totalAdvantage);
+                  return (
+                    <div key={`sum-card-${group.vehicleId || index}`} className={styles.sumCard}>
+                      <div className={ui.cellStack}>
+                        <span className={ui.strong}>{parts.name}</span>
+                        <span className={ui.sub}>
+                          {[parts.sub, groupVehicleYear(group.vehicleId), `${group.vehicleCount} adet`]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      </div>
+                      <div className={styles.sumCardRow}>
+                        <div className={ui.cellStack}>
+                          <span className={ui.label}>{best ? bestName || "Bayi 1" : "Fiyat yok"}</span>
+                          <span className={`${ui.big} ${styles.bestPrice}`}>{formatMoney(group.minPrice ?? null)}</span>
+                        </div>
+                        <div className={ui.cellStackRight}>
+                          <span className={ui.label}>Net avantaj</span>
+                          <span className={ui.strong}>
+                            {groupHasAdvantage ? formatMoney(group.calc.netTotalAdvantage ?? null) : NO_ADVANTAGE_SHORT}
+                          </span>
+                        </div>
+                      </div>
+                      {groupHasAdvantage ? (
+                        <span className={ui.sub}>
+                          Avantaj {formatMoney(group.calc.totalAdvantage ?? null)} · danışmanlık{" "}
+                          {formatMoney(group.calc.consultancyTotal ?? null)}
+                        </span>
+                      ) : null}
+                    </div>
+                  );
+                })}
+                {isMultiVehicle ? (
+                  <div className={styles.sumTotal}>
+                    Tümü seçilirse: <strong>{totalVehicleCount} araç</strong> · net{" "}
+                    <strong>
+                      {offerHasAdvantage ? formatMoney(computed?.netTotalAdvantage ?? null) : NO_ADVANTAGE_SHORT}
+                    </strong>
+                  </div>
+                ) : null}
+              </div>
+            </>
+          )}
+        </section>
+
+        {status === "approved" ? (
+          <div className={styles.split}>
+            <div className={styles.mainCol}>
+              <section className={ui.section} aria-labelledby="offer-taken-title">
+                <div className={styles.intro}>
+                  <h2 id="offer-taken-title" className={ui.h2}>
+                    Müşteri ne aldı?
+                  </h2>
+                  <p className={ui.note}>
+                    Müşterinin gerçekten aldığı araç adetlerini girin. Özet ekranına yalnızca bunların
+                    getirisi yazılır; alınmayan araç için danışmanlık ücreti doğmaz.
+                    {hasStoredApproval ? null : " Henüz seçim kaydedilmedi: teklifin tamamı alınmış sayılıyor."}
+                  </p>
+                </div>
+
+                <div className={styles.takeList}>
+                  {approvedRows.map((row) => (
+                    <div key={row.vehicleId || "unknown"} className={styles.takeRow}>
+                      <div className={styles.takeName}>
+                        <span className={ui.strong}>{row.label}</span>
+                        <span className={`${ui.sub} ${ui.num}`}>
+                          Teklif: {row.offered} adet · araç başı ücret {formatMoney(row.consultancyPerVehicle)}
+                        </span>
+                      </div>
+                      <div className={styles.stepper}>
+                        <button
+                          type="button"
+                          className={styles.stepBtn}
+                          aria-label={`${row.label}: alınan adedi azalt`}
+                          disabled={row.count <= 0}
+                          onClick={() => setApprovedCount(row.vehicleId, String(Math.max(0, row.count - 1)))}
+                        >
+                          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                            <path d="M2 6h8" />
+                          </svg>
+                        </button>
+                        <input
+                          className={`${styles.ctl} ${styles.stepInput}`}
+                          inputMode="numeric"
+                          value={row.text}
+                          aria-label={`${row.label} için alınan adet`}
+                          onChange={(e) => setApprovedCount(row.vehicleId, e.target.value)}
+                        />
+                        <span className={styles.stepOf}>/ {row.offered}</span>
+                        <button
+                          type="button"
+                          className={styles.stepBtn}
+                          aria-label={`${row.label}: alınan adedi artır`}
+                          disabled={row.count >= row.offered}
+                          onClick={() => setApprovedCount(row.vehicleId, String(Math.min(row.offered, row.count + 1)))}
+                        >
+                          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                            <path d="M6 2v8M2 6h8" />
+                          </svg>
+                        </button>
+                      </div>
+                      <div className={styles.takeFee}>
+                        <span className={ui.strong}>{formatMoney(row.consultancy)}</span>
+                        <span className={ui.sub}>avantaj {formatMoney(row.advantage)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className={styles.takeBand}>
+                  <span>
+                    <strong>{approvedVehicleTotal}</strong> araç alındı · avantaj {formatMoney(approvedAdvantageTotal)}
+                  </span>
+                  <span>
+                    Özete yazılacak ücret: <strong>{formatMoney(approvedConsultancyTotal)}</strong>
+                  </span>
+                </div>
+
+                <div className={styles.btnRow}>
+                  <button
+                    type="button"
+                    className={`${ui.btn} ${ui.btnSecondary}`}
+                    onClick={() => {
+                      setApprovedCounts(
+                        Object.fromEntries(vehicleGroups.map((g) => [g.vehicleId, String(g.vehicleCount)])),
+                      );
+                      setApprovedSave({ status: "idle" });
+                    }}
+                  >
+                    Tümü alındı
+                  </button>
+                  {/* Tek araç seçmek için diğerlerini tek tek sıfırlamak gerekmesin. */}
+                  <button
+                    type="button"
+                    className={`${ui.btn} ${ui.btnSecondary}`}
+                    onClick={() => {
+                      setApprovedCounts(Object.fromEntries(vehicleGroups.map((g) => [g.vehicleId, "0"])));
+                      setApprovedSave({ status: "idle" });
+                    }}
+                  >
+                    Hiçbiri
+                  </button>
+                  <button
+                    type="button"
+                    className={`${ui.btn} ${ui.btnPrimary} ${styles.pushRight}`}
+                    disabled={approvedSave.status === "saving"}
+                    onClick={() =>
+                      void onSaveApprovedVehicles(
+                        approvedRows
+                          .filter((row) => row.count > 0 && row.vehicleId)
+                          .map((row) => ({ vehicle_id: row.vehicleId, count: row.count })),
+                      )
                     }
-                  })();
-                }}
-              >
-                {consultancyOverrideSave.status === "saving" ? "Kaydediliyor…" : "Kaydet"}
-              </button>
-              <button
-                type="button"
-                className={styles.inlineButtonSecondary}
-                disabled={consultancyOverrideSave.status === "saving"}
-                onClick={() => {
-                  setConsultancyOverride("");
-                  void (async () => {
-                    try {
-                      await onSaveConsultancyOverride(null);
-                      setIsConsultancyEditing(false);
-                    } catch (error) {
-                      setConsultancyOverrideSave({
-                        status: "error",
-                        message: error instanceof Error ? error.message : "Unknown error",
-                      });
-                    }
-                  })();
-                }}
-              >
-                Otomatik
-              </button>
-              <span className={styles.inlineStatus}>
-                {consultancyOverrideSave.status === "saved" ? "Kaydedildi" : ""}
-                {consultancyOverrideSave.status === "error" ? consultancyOverrideSave.message : ""}
+                  >
+                    {approvedSave.status === "saving" ? "Kaydediliyor…" : "Onayı kaydet"}
+                  </button>
+                </div>
+                {approvedSave.status === "saved" ? (
+                  <span className="nexa-alert is-success">Onaylanan araçlar kaydedildi.</span>
+                ) : null}
+                {approvedSave.status === "error" ? (
+                  <span className="nexa-alert is-error">{approvedSave.message}</span>
+                ) : null}
+              </section>
+            </div>
+            <aside className={styles.sideCol} aria-label="Teklif durumu ve ayarlar">
+              {settingsSections}
+            </aside>
+          </div>
+        ) : (
+          <aside className={styles.settingsRow} aria-label="Teklif durumu ve ayarlar">
+            {settingsSections}
+          </aside>
+        )}
+
+        <section className={ui.section} aria-labelledby="offer-prices-title">
+          <div className={ui.sectionHead}>
+            <h2 id="offer-prices-title" className={ui.h2}>
+              Bayi fiyatları
+            </h2>
+            <span className={ui.sectionSub}>
+              Değişiklikler müşteri dosyasına hemen yansır; kalıcı olması için kaydedin.
+            </span>
+          </div>
+
+          <div className={styles.editor}>
+            {vehicleGroups.map((group, groupIndex) => {
+              const groupBrand = groupVehicleBrand(group.vehicleId);
+              const groupVehicle = groupVehicleRow(group.vehicleId);
+              const groupImage = groupVehicle ? getVehicleImageUrl(groupVehicle) : vehicleImageUrl;
+              const groupCountValue = group.items[0]?.item.vehicle_count ?? String(group.vehicleCount);
+              const groupReferenceValue = group.items[0]?.item.reference_price ?? "";
+              const brandLogo = getBrandLogoSrc(groupBrand);
+              const year = groupVehicleYear(group.vehicleId);
+
+              return (
+                <div key={group.vehicleId || `group-${groupIndex}`} className={styles.vehBlock}>
+                  <div className={styles.vehHead}>
+                    {groupImage ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img className={styles.vehThumb} src={groupImage} alt="" />
+                    ) : null}
+                    <div className={styles.vehTitle}>
+                      {isMultiVehicle ? (
+                        <span className={styles.vehRank}>
+                          Araç {groupIndex + 1} / {groupCount}
+                        </span>
+                      ) : null}
+                      <span className={styles.vehName}>
+                        {brandLogo ? <BrandLogo brand={groupBrand} size={20} /> : null}
+                        <span>{groupVehicleLabel(group.vehicleId)}</span>
+                      </span>
+                      <span className={`${ui.sub} ${ui.num}`}>
+                        {[year ? `Model yılı ${year}` : "", `En uygun ${formatMoney(group.minPrice ?? null)}`]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </div>
+                    <div className={styles.vehFields}>
+                      <label className={styles.miniField}>
+                        Adet
+                        <input
+                          className={`${styles.ctl} ${styles.ctlNum} ${styles.miniCount}`}
+                          inputMode="numeric"
+                          value={groupCountValue}
+                          aria-label="Araç adedi"
+                          onChange={(e) => patchGroup(group.vehicleId, { vehicle_count: digitsOnly(e.target.value) })}
+                        />
+                      </label>
+                      <label className={styles.miniField}>
+                        Referans fiyat
+                        <input
+                          className={`${styles.ctl} ${styles.ctlNum} ${styles.miniMoney}`}
+                          inputMode="numeric"
+                          value={groupReferenceValue}
+                          placeholder="Liste fiyatı"
+                          aria-label="Referans fiyat"
+                          onChange={(e) =>
+                            patchGroup(group.vehicleId, {
+                              reference_price: formatTryCurrencyInput(e.target.value),
+                            })
+                          }
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className={styles.qHead} aria-hidden="true">
+                    <span>Bayi</span>
+                    <span>Model yılı</span>
+                    <span className={styles.right}>Nakit fiyat</span>
+                    <span className={styles.right}>Kredili fiyat</span>
+                    <span className={styles.right}>Kredi tutarı</span>
+                    <span>Vade</span>
+                    <span className={styles.right}>Faiz</span>
+                    <span>Not</span>
+                  </div>
+
+                  {group.items.map(({ item: row, isBest }, index) => {
+                    const dealerName = dealerRealName(row.dealer_id);
+                    const rowLabel = `Bayi ${index + 1}`;
+                    return (
+                      <div key={row.key} className={`${styles.qRow}${isBest ? ` ${styles.qRowBest}` : ""}`}>
+                        <div className={`${styles.qCell} ${styles.qDealer}`}>
+                          <span className={styles.qDealerName}>
+                            {rowLabel}
+                            {isBest ? <span className={`${ui.badge} ${ui.badgeInfo}`}>En uygun</span> : null}
+                          </span>
+                          {dealerName ? <span className={ui.sub}>{dealerName}</span> : null}
+                        </div>
+                        <label className={styles.qCell}>
+                          <span className={styles.qLabel}>Model yılı</span>
+                          <select
+                            className={styles.ctl}
+                            value={row.model_year}
+                            aria-label={`${rowLabel}: model yılı`}
+                            onChange={(e) => patchRow(row.key, { model_year: e.target.value })}
+                          >
+                            <option value="">—</option>
+                            {MODEL_YEAR_OPTIONS.map((y) => (
+                              <option key={y} value={y}>
+                                {y}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className={styles.qCell}>
+                          <span className={styles.qLabel}>Nakit fiyat</span>
+                          <input
+                            className={`${styles.ctl} ${styles.ctlNum}`}
+                            inputMode="numeric"
+                            value={row.cash_price}
+                            placeholder="0"
+                            aria-label={`${rowLabel}: nakit fiyat`}
+                            onChange={(e) => patchRow(row.key, { cash_price: formatTryCurrencyInput(e.target.value) })}
+                          />
+                        </label>
+                        <label className={styles.qCell}>
+                          <span className={styles.qLabel}>Kredili fiyat</span>
+                          <input
+                            className={`${styles.ctl} ${styles.ctlNum}`}
+                            inputMode="numeric"
+                            value={row.credit_price}
+                            placeholder="0"
+                            aria-label={`${rowLabel}: kredili fiyat`}
+                            onChange={(e) => patchRow(row.key, { credit_price: formatTryCurrencyInput(e.target.value) })}
+                          />
+                        </label>
+                        <label className={styles.qCell}>
+                          <span className={styles.qLabel}>Kredi tutarı</span>
+                          <input
+                            className={`${styles.ctl} ${styles.ctlNum}`}
+                            inputMode="numeric"
+                            value={row.credit_amount}
+                            placeholder="—"
+                            aria-label={`${rowLabel}: kredi tutarı`}
+                            onChange={(e) => patchRow(row.key, { credit_amount: formatTryCurrencyInput(e.target.value) })}
+                          />
+                        </label>
+                        <label className={styles.qCell}>
+                          <span className={styles.qLabel}>Vade</span>
+                          <select
+                            className={styles.ctl}
+                            value={row.credit_term_months}
+                            aria-label={`${rowLabel}: vade`}
+                            onChange={(e) => patchRow(row.key, { credit_term_months: e.target.value })}
+                          >
+                            <option value="">—</option>
+                            {Array.from({ length: 60 }, (_, i) => i + 1).map((m) => (
+                              <option key={m} value={String(m)}>
+                                {m} ay
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className={styles.qCell}>
+                          <span className={styles.qLabel}>Faiz</span>
+                          <input
+                            className={`${styles.ctl} ${styles.ctlNum}`}
+                            inputMode="decimal"
+                            value={row.credit_interest_rate}
+                            placeholder="%0"
+                            aria-label={`${rowLabel}: faiz oranı`}
+                            onChange={(e) =>
+                              patchRow(row.key, { credit_interest_rate: formatPercentInput(e.target.value) })
+                            }
+                          />
+                        </label>
+                        <label className={`${styles.qCell} ${styles.qNote}`}>
+                          <span className={styles.qLabel}>Not</span>
+                          <input
+                            className={styles.ctl}
+                            value={row.note}
+                            placeholder="Opsiyon / açıklama"
+                            aria-label={`${rowLabel}: not`}
+                            /* Tek satırlık alan uzun notu kırpar; belgede not tam yazılır,
+                               ekranda kırpılan kısım üzerine gelince okunabilsin. */
+                            title={row.note || undefined}
+                            onChange={(e) => patchRow(row.key, { note: e.target.value })}
+                          />
+                        </label>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+            {vehicleGroups.length === 0 ? <p className={ui.note}>Bu teklifte bayi fiyatı yok.</p> : null}
+          </div>
+
+          <div className={styles.btnRow}>
+            <button
+              type="button"
+              className={`${ui.btn} ${ui.btnPrimary}`}
+              onClick={onSavePrices}
+              disabled={saveState.status === "saving"}
+            >
+              {saveState.status === "saving" ? "Kaydediliyor…" : "Fiyatları kaydet"}
+            </button>
+            {saveState.status === "saved" ? <span className="nexa-alert is-success">Kaydedildi.</span> : null}
+            {saveState.status === "error" ? (
+              <span className="nexa-alert is-error">{saveState.message}</span>
+            ) : null}
+          </div>
+        </section>
+
+        <div className={ui.sectionHead}>
+          <h2 className={ui.h2}>Müşteri dosyası</h2>
+          <span className={ui.sectionSub}>PDF ve e-posta bu belgeden üretilir.</span>
+        </div>
+      </div>
+
+      <div className={styles.paperScroll}>
+        <article ref={docRef} className={styles.paper}>
+          <header className={styles.letterhead}>
+            <div className={styles.brand}>
+              <ThemeLogo className={styles.logo} alt="Plakasız" width={150} height={26} tone="onLight" />
+              <span className={styles.tagline}>Sıfır araçta bayi fiyat araştırması</span>
+            </div>
+            <dl className={styles.docMeta}>
+              <dt>Teklif no</dt>
+              <dd className={styles.docMetaCode}>{offerNo || id}</dd>
+              <dt>Tarih</dt>
+              <dd>{createdAt}</dd>
+            </dl>
+          </header>
+
+          <div className={styles.titleBlock}>
+            <h2 className={styles.docTitle}>{docTitle}</h2>
+            <p className={styles.docSubtitle}>
+              Türkiye genelindeki yetkili satıcılar nezdinde yürütülen araştırmanın karşılaştırmalı özeti.
+            </p>
+          </div>
+
+          <div className={styles.partyStrip}>
+            <div className={styles.party}>
+              <span className={styles.fieldLabel}>MÜŞTERİ</span>
+              <span className={styles.fieldValue}>{customerName || "-"}</span>
+            </div>
+            <div className={styles.party}>
+              <span className={styles.fieldLabel}>VERGİ DAİRESİ / NO</span>
+              <span className={styles.fieldValue}>
+                {[customerTaxOffice, customerTaxOrId].filter(Boolean).join(" · ") || "-"}
               </span>
             </div>
+            <div className={styles.party}>
+              <span className={styles.fieldLabel}>KAPSAM</span>
+              <span className={styles.fieldValue}>{scopeLine || "-"}</span>
+            </div>
+          </div>
+
+          <section className={styles.verdict} aria-label="Sonuç">
+            {isMultiVehicle ? (
+              <>
+                <span className={styles.kicker}>KAPSAM</span>
+                <p className={styles.brief}>
+                  Bu teklif <strong>{groupCount} farklı araç</strong> için hazırlanmıştır. Araçlardan yalnızca
+                  birini veya birden fazlasını tercih edebilirsiniz. Her aracın avantajı, danışmanlık ücreti ve
+                  net avantajı <strong>ayrı ayrı</strong> hesaplanmış olup karşılaştırma tablosunda verilmiştir.
+                </p>
+                {hideAggregateFigures ? null : (
+                  <div className={`${styles.net} ${styles.netBelow}`}>
+                    <span className={styles.kicker}>SONUÇ</span>
+                    <span className={styles.netNone}>{NO_ADVANTAGE_LONG}</span>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className={styles.chain}>
+                {offerHasAdvantage ? (
+                  <>
+                    <div className={styles.step}>
+                      <span className={styles.stepK}>Toplam avantaj</span>
+                      <span className={styles.stepV}>{formatMoney(computed?.totalAdvantage ?? null)}</span>
+                    </div>
+                    <span className={styles.op} aria-hidden="true">
+                      −
+                    </span>
+                    <div className={styles.step}>
+                      <span className={styles.stepK}>Danışmanlık ücreti</span>
+                      <span className={styles.stepV}>{formatMoney(computed?.consultancyTotal ?? null)}</span>
+                    </div>
+                    <span className={styles.op} aria-hidden="true">
+                      =
+                    </span>
+                  </>
+                ) : (
+                  <div className={styles.step}>
+                    <span className={styles.stepK}>Değerlendirme</span>
+                    <span className={styles.stepV}>
+                      En uygun bayi fiyatı {formatMoney(vehicleGroups[0]?.minPrice ?? null)}
+                    </span>
+                  </div>
+                )}
+                <div className={styles.net}>
+                  <span className={styles.kicker}>{offerHasAdvantage ? "NET AVANTAJ" : "SONUÇ"}</span>
+                  {offerHasAdvantage ? (
+                    <span className={styles.netV}>{formatMoney(computed?.netTotalAdvantage ?? null)}</span>
+                  ) : (
+                    <span className={styles.netNone}>{NO_ADVANTAGE_LONG}</span>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {isMultiVehicle ? (
+            <section className={styles.cmpSection}>
+              <div className={styles.secHead}>
+                <h3 className={styles.secTitle}>Marka / model karşılaştırması</h3>
+                <span className={styles.secHint}>Her araç için avantaj, danışmanlık ve net avantaj ayrı ayrı</span>
+              </div>
+              <table className={styles.cmp}>
+                <colgroup>
+                  <col style={{ width: "4%" }} />
+                  <col style={{ width: "27%" }} />
+                  <col style={{ width: "8%" }} />
+                  <col style={{ width: "6%" }} />
+                  <col style={{ width: "13%" }} />
+                  <col style={{ width: "16%" }} />
+                  <col style={{ width: "13%" }} />
+                  <col style={{ width: "13%" }} />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">#</th>
+                    <th scope="col">Araç</th>
+                    <th scope="col">Model yılı</th>
+                    <th scope="col" className={styles.r}>Adet</th>
+                    <th scope="col" className={styles.r}>En uygun fiyat (₺)</th>
+                    <th scope="col" className={styles.r}>Toplam avantaj (₺)</th>
+                    <th scope="col" className={styles.r}>Danışman&shy;lık (₺)</th>
+                    <th scope="col" className={styles.r}>Net avantaj (₺)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {vehicleGroups.map((group, index) => {
+                    const parts = groupVehicleParts(group.vehicleId);
+                    const groupHasAdvantage = hasAdvantage(group.calc.totalAdvantage);
+                    return (
+                      <tr key={`compare-${group.vehicleId || index}`}>
+                        <td className={styles.strongCell}>{index + 1}</td>
+                        <td>
+                          <span className={styles.vName}>{parts.name}</span>
+                          {parts.sub ? <span className={styles.vSub}>{parts.sub}</span> : null}
+                        </td>
+                        <td>{groupVehicleYear(group.vehicleId) || "-"}</td>
+                        <td className={styles.r}>{group.vehicleCount}</td>
+                        <td className={`${styles.r} ${styles.bestNum}`}>{formatNumber(group.minPrice ?? null)}</td>
+                        <td className={styles.r}>
+                          {groupHasAdvantage ? (
+                            <>
+                              <span className={styles.strongCell}>{formatNumber(group.calc.totalAdvantage)}</span>
+                              <span className={styles.calcSub}>
+                                {formatNumber(group.calc.vehicleAdvantage)} × {group.vehicleCount} adet
+                              </span>
+                            </>
+                          ) : (
+                            <span className={styles.mutedCell}>{NO_ADVANTAGE_SHORT}</span>
+                          )}
+                        </td>
+                        <td className={styles.r}>
+                          {groupHasAdvantage ? (
+                            formatNumber(group.calc.consultancyTotal)
+                          ) : (
+                            <span className={styles.mutedCell}>—</span>
+                          )}
+                        </td>
+                        <td className={`${styles.r} ${groupHasAdvantage ? styles.strongCell : styles.mutedCell}`}>
+                          {groupHasAdvantage ? formatNumber(group.calc.netTotalAdvantage) : NO_ADVANTAGE_SHORT}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td />
+                    <td>Tümü seçilirse</td>
+                    <td className={styles.mutedCell}>—</td>
+                    <td className={styles.r}>{totalVehicleCount}</td>
+                    <td className={`${styles.r} ${styles.mutedCell}`}>—</td>
+                    <td className={styles.r}>
+                      {offerHasAdvantage ? (
+                        formatNumber(computed?.totalAdvantage)
+                      ) : (
+                        <span className={styles.mutedCell}>{NO_ADVANTAGE_SHORT}</span>
+                      )}
+                    </td>
+                    <td className={styles.r}>
+                      {offerHasAdvantage ? (
+                        formatNumber(computed?.consultancyTotal)
+                      ) : (
+                        <span className={styles.mutedCell}>—</span>
+                      )}
+                    </td>
+                    <td className={`${styles.r} ${offerHasAdvantage ? "" : styles.mutedCell}`}>
+                      {offerHasAdvantage ? formatNumber(computed?.netTotalAdvantage) : NO_ADVANTAGE_SHORT}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </section>
           ) : null}
-          <div className={styles.summaryHighlight}>
-            <span>Danışmanlık Ücreti Sonrası Net Avantaj</span>
-            <span>{formatMoney(computed?.netTotalAdvantage ?? null)}</span>
-          </div>
-        </div>
-      </section>
 
-      <section className={styles.section}>
-        <div className={styles.hrTop}>
-          <div style={{ display: "grid", gap: 10 }}>
-            <div className={styles.kv}>
-              <div className={styles.k}>E-posta</div>
-              <div className={styles.vStrong}>byardimoglu@gmail.com</div>
-            </div>
-            <div className={styles.kv}>
-              <div className={styles.k}>Telefon</div>
-              <div className={styles.vStrong}>0506 280 25 35</div>
-            </div>
+          <p className={styles.howto}>
+            <strong>Nasıl hesaplandı:</strong> Avantaj, her araç için referans fiyat ile en uygun bayi fiyatı
+            arasındaki farkın araç adediyle çarpımıdır. Danışmanlık ücreti bu avantajın %20&apos;sidir ve yalnızca
+            araştırma hizmetini kapsar. Referans fiyatın altında teklif bulunamayan araçlarda avantaj oluşmaz ve o
+            araç için danışmanlık ücreti alınmaz. Tutarlar KDV hariçtir.
+          </p>
+
+          <div className={styles.secHead}>
+            <h3 className={styles.secTitle}>{isMultiVehicle ? "Araç bazında bayi teklifleri" : "Bayi teklifleri"}</h3>
+            <span className={styles.secHint}>Fiyatlar en düşükten en yükseğe sıralanmıştır</span>
           </div>
 
-          <h3 className={styles.sectionTitle} style={{ marginTop: 12 }}>
-            Bilgilendirme Notu
-          </h3>
-          <div className={styles.paragraphs}>
-            <p style={{ margin: 0 }}>
-              Müşteri adına araç fiyat araştırması yapılır, Türkiye genelindeki yetkili satıcılar
-              nezdinde en uygun fiyat bulunur ve müşteriyle paylaşılır.
-            </p>
-            <p style={{ margin: 0 }}>
-              Bu hizmet, yalnızca fiyat araştırması ve bilgilendirme amaçlıdır. Aracın tedarik,
-              satış, ödeme, kredi, takas, ruhsat işlemleri veya teslimat süreçleri doğrudan müşteri
-              ile ilgili yetkili satıcı arasında gerçekleşir.
-            </p>
-            <p style={{ margin: 0 }}>
-              Hizmet karşılığında alınan araştırma/ön çalışma ücreti, yalnızca fiyat araştırma
-              sürecini kapsar. Müşterinin aracı satın alıp almaması, bu ücretin iade edileceği
-              anlamına gelmez.
-            </p>
-            <p style={{ margin: 0 }}>
-              Sunulan fiyatlar danışman tarafından değil, ilgili yetkili satıcılar tarafından
-              sağlanır. Araç fiyatı, stok durumu, teslim süresi, vergilendirme esasları ve teslim
-              sonrası oluşabilecek durumlar tamamen yetkili satıcının sorumluluğundadır.
-            </p>
-            <p style={{ margin: 0 }}>
-              Müşteri, hizmeti onayladıktan sonra ilgili bayinin firma adı ve iletişim bilgileri
-              paylaşılır. Bu aşamadan itibaren danışman, satış sürecine taraf değildir.
-            </p>
-          </div>
-        </div>
-      </section>
+          {vehicleGroups.map((group, groupIndex) => {
+            const year = groupVehicleYear(group.vehicleId);
+            // Satırlar farklı model yılı taşıyorsa yıl satırda da yazılır; aynıysa başlıkta bir kez.
+            const rowYears = new Set(group.items.map(({ item }) => item.model_year).filter(Boolean));
+            const yearsDiffer = rowYears.size > 1;
+            return (
+              <section
+                key={`doc-${group.vehicleId || groupIndex}`}
+                className={styles.qVeh}
+                aria-label={`Araç ${groupIndex + 1}`}
+              >
+                <div className={styles.qVehTitle}>
+                  {isMultiVehicle ? (
+                    <span className={styles.chipDoc}>
+                      Araç {groupIndex + 1} / {groupCount}
+                    </span>
+                  ) : null}
+                  <span className={styles.qVehName}>{groupVehicleLabel(group.vehicleId)}</span>
+                </div>
+                <div className={styles.qVehMeta}>
+                  <span>
+                    {[
+                      `Model yılı ${year || "-"}`,
+                      `${group.vehicleCount} adet`,
+                      `Referans fiyat ${formatMoney(group.referencePrice)}`,
+                      !isMultiVehicle && vehicleColor ? `Renk ${vehicleColor}` : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                  <span className={styles.qVehBest}>En uygun: {formatMoney(group.minPrice ?? null)}</span>
+                </div>
+                <table className={styles.qt}>
+                  <colgroup>
+                    <col style={{ width: "5%" }} />
+                    <col style={{ width: "21%" }} />
+                    <col style={{ width: "14%" }} />
+                    <col style={{ width: "13%" }} />
+                    <col style={{ width: "21%" }} />
+                    <col style={{ width: "26%" }} />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th scope="col">#</th>
+                      <th scope="col">Yetkili satıcı</th>
+                      <th scope="col" className={styles.r}>Nakit (₺)</th>
+                      <th scope="col" className={styles.r}>Kredili (₺)</th>
+                      <th scope="col">Kredi koşulu</th>
+                      <th scope="col">Not</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {group.items.map(({ item: row, isBest }, index) => (
+                      <tr key={row.key} className={isBest ? styles.qBestRow : undefined}>
+                        <td className={styles.qRank}>{index + 1}</td>
+                        <td>
+                          <div className={styles.dealerCell}>
+                            <span className={isBest ? styles.dealerBest : undefined}>Bayi {index + 1}</span>
+                            {isBest ? <span className={styles.pill}>En uygun</span> : null}
+                          </div>
+                          {yearsDiffer && row.model_year ? (
+                            <span className={styles.calcSub}>Model yılı {row.model_year}</span>
+                          ) : null}
+                        </td>
+                        <td className={`${styles.r}${isBest ? ` ${styles.qBestPrice}` : ""}`}>
+                          {formatInputMoney(row.cash_price)}
+                        </td>
+                        <td className={styles.r}>{formatInputMoney(row.credit_price)}</td>
+                        <td>{creditTermsText(row)}</td>
+                        <td>{row.note.trim() || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            );
+          })}
 
-      <div className={styles.note}>
-        Not: Müşteri ekranında gerçek bayi isimleri gösterilmez; “Bayi 1, Bayi 2 …” kullanılır.
+          <section className={styles.info} aria-label="Bilgilendirme">
+            <h3 className={styles.infoTitle}>Bilgilendirme</h3>
+            <p>
+              Müşteri adına araç fiyat araştırması yapılır, Türkiye genelindeki yetkili satıcılar nezdinde en uygun
+              fiyat bulunur ve müşteriyle paylaşılır. Bu hizmet yalnızca fiyat araştırması ve bilgilendirme
+              amaçlıdır.
+            </p>
+            <p>
+              Aracın tedarik, satış, ödeme, kredi, takas, ruhsat işlemleri veya teslimat süreçleri doğrudan müşteri
+              ile ilgili yetkili satıcı arasında gerçekleşir. Alınan araştırma/ön çalışma ücreti yalnızca fiyat
+              araştırma sürecini kapsar; müşterinin aracı satın alıp almaması bu ücretin iade edileceği anlamına
+              gelmez.
+            </p>
+            <p>
+              Sunulan fiyatlar danışman tarafından değil, ilgili yetkili satıcılar tarafından sağlanır. Araç fiyatı,
+              stok durumu, teslim süresi, vergilendirme esasları ve teslim sonrası oluşabilecek durumlar tamamen
+              yetkili satıcının sorumluluğundadır. Müşteri hizmeti onayladıktan sonra ilgili bayinin firma adı ve
+              iletişim bilgileri paylaşılır.
+            </p>
+          </section>
+
+          <footer className={styles.docFoot}>
+            <dl className={styles.contacts}>
+              <div>
+                <dt>E-posta</dt>
+                <dd>byardimoglu@gmail.com</dd>
+              </div>
+              <div>
+                <dt>Telefon</dt>
+                <dd>0506 280 25 35</dd>
+              </div>
+            </dl>
+            <span>{offerNo || id}</span>
+          </footer>
+        </article>
       </div>
     </div>
   );

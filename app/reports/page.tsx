@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
+import ui from "@/app/_components/panelUi.module.css";
 
 import { ApprovedConsultancyReport } from "./ApprovedConsultancyReport";
+import { ChartLegend, PairedBarChart, type BarPoint, type BarSeries } from "./_charts/PairedBarChart";
+import css from "./reports.module.css";
 
 type ApiOk = { ok: true; data: Array<Record<string, unknown>>; count?: number };
 type ApiErr = { ok: false; error: string };
@@ -13,17 +17,38 @@ type ConsultancyRevenueRow = {
   month: number;
   offerCount: number;
   consultancyTotal: number;
+  vehicleCount: number;
 };
 
-type ConsultancyRevenueApi =
-  | { ok: true; data: ConsultancyRevenueRow[]; count?: number }
-  | { ok: false; error: string };
+type ConsultancyRevenueApi = { ok: true; data: ConsultancyRevenueRow[]; count?: number } | { ok: false; error: string };
 
 type PotentialRevenueRow = ConsultancyRevenueRow;
 
-type PotentialRevenueApi =
-  | { ok: true; data: PotentialRevenueRow[]; count?: number }
-  | { ok: false; error: string };
+type PotentialRevenueApi = { ok: true; data: PotentialRevenueRow[]; count?: number } | { ok: false; error: string };
+
+const MONTHS_LONG = [
+  "Ocak",
+  "Şubat",
+  "Mart",
+  "Nisan",
+  "Mayıs",
+  "Haziran",
+  "Temmuz",
+  "Ağustos",
+  "Eylül",
+  "Ekim",
+  "Kasım",
+  "Aralık",
+];
+const MONTHS_SHORT = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+
+/** Gelirin sayıldığı ilk ay (aylık ortalama bu aydan bugüne hesaplanır). */
+const REVENUE_SINCE = new Date(2025, 8, 1); // 2025-09-01
+
+const REVENUE_SERIES: BarSeries[] = [
+  { key: "realized", label: "Gerçekleşen", tone: "primary" },
+  { key: "potential", label: "Potansiyel (gönderilen)", tone: "muted" },
+];
 
 function normalize(value: string) {
   return value
@@ -65,126 +90,53 @@ function pickColumns(rows: Array<Record<string, unknown>>): string[] {
 
 function formatMoneyTry(value: unknown): string {
   return typeof value === "number" && Number.isFinite(value)
-    ? new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 }).format(value)
+    ? `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(value)} ₺`
     : "-";
 }
 
-function formatMonthLabel(year: number, month: number): string {
-  const d = new Date(year, month - 1, 1);
-  if (Number.isNaN(d.getTime())) return `${year}-${month}`;
-  return d.toLocaleDateString("tr-TR", { month: "short", year: "numeric" });
+function formatInt(value: number): string {
+  return new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(value);
+}
+
+function formatMonthLong(year: number, month: number): string {
+  const name = MONTHS_LONG[month - 1];
+  return name ? `${name} ${year}` : `${year}-${month}`;
+}
+
+function formatMonthShort(year: number, month: number): string {
+  const name = MONTHS_SHORT[month - 1];
+  return name ? `${name} ${year}` : `${year}-${month}`;
+}
+
+/**
+ * Aylık ortalamanın böleni: gelirin sayıldığı ilk aydan (Eylül 2025) bugüne geçen ay sayısı
+ * (ör. Eyl 2025 → Şub 2026 = 5 ay). Bir yıl seçiliyse yalnızca o yılın bu aralığa düşen ayları.
+ */
+function monthsElapsed(year: number | null): number {
+  const now = new Date();
+  let start = REVENUE_SINCE;
+  let end = now;
+  if (year != null) {
+    const yearStart = new Date(year, 0, 1);
+    const nextYearStart = new Date(year + 1, 0, 1);
+    if (yearStart > start) start = yearStart;
+    if (nextYearStart < end) end = nextYearStart;
+  }
+  let months = (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth());
+  if (!Number.isFinite(months) || months < 1) months = 1;
+  return months;
 }
 
 type RevenueChartPoint = {
   key: string; // YYYY-MM
-  label: string;
+  year: number;
+  month: number;
   realized: number;
   potential: number;
+  offerCount: number;
+  vehicleCount: number;
+  potentialOffers: number;
 };
-
-function RevenueLineChart({ points }: { points: RevenueChartPoint[] }) {
-  const width = 980;
-  const height = 260;
-  const padding = { top: 22, right: 18, bottom: 30, left: 52 };
-  const innerW = Math.max(10, width - padding.left - padding.right);
-  const innerH = Math.max(10, height - padding.top - padding.bottom);
-
-  const maxY = useMemo(() => {
-    const m = points.reduce((acc, p) => Math.max(acc, p.realized, p.potential), 0);
-    return Math.max(1, m);
-  }, [points]);
-
-  const xFor = (i: number) => padding.left + (points.length <= 1 ? 0 : (i / (points.length - 1)) * innerW);
-  const yFor = (v: number) => padding.top + innerH - (v / maxY) * innerH;
-
-  const poly = (key: "realized" | "potential") =>
-    points
-      .map((p, i) => {
-        const v = key === "realized" ? p.realized : p.potential;
-        return `${xFor(i).toFixed(2)},${yFor(v).toFixed(2)}`;
-      })
-      .join(" ");
-
-  const yTicks = 4;
-  const yLabels = Array.from({ length: yTicks + 1 }, (_, i) => {
-    const v = Math.round((maxY * i) / yTicks);
-    return { v, y: yFor(v) };
-  });
-
-  const xLabels = (() => {
-    if (points.length <= 1) return [] as { idx: number; label: string }[];
-    const wanted = 6;
-    const idxs = new Set<number>();
-    for (let i = 0; i < wanted; i += 1) {
-      idxs.add(Math.round((i * (points.length - 1)) / (wanted - 1)));
-    }
-    return Array.from(idxs)
-      .sort((a, b) => a - b)
-      .map((idx) => ({ idx, label: points[idx]?.label ?? "" }));
-  })();
-
-  return (
-    <svg
-      width={width}
-      height={height}
-      style={{ display: "block", width: "100%", height: "auto" }}
-      aria-label="Aylık gerçekleşen vs potansiyel danışmanlık grafiği"
-    >
-      <rect x={0} y={0} width={width} height={height} rx={12} fill="#fff" stroke="rgba(15,23,42,0.12)" />
-
-      {yLabels.map((t) => (
-        <g key={t.v}>
-          <line
-            x1={padding.left}
-            x2={padding.left + innerW}
-            y1={t.y}
-            y2={t.y}
-            stroke="rgba(15,23,42,0.08)"
-          />
-          <text
-            x={padding.left - 8}
-            y={t.y + 4}
-            textAnchor="end"
-            fontSize={11}
-            fill="rgba(15,23,42,0.6)"
-            style={{ fontVariantNumeric: "tabular-nums" }}
-          >
-            {new Intl.NumberFormat("tr-TR", {
-              maximumFractionDigits: 0,
-            }).format(t.v)}
-          </text>
-        </g>
-      ))}
-
-      {xLabels.map((x) => (
-        <text
-          key={x.idx}
-          x={xFor(x.idx)}
-          y={padding.top + innerH + 18}
-          textAnchor="middle"
-          fontSize={11}
-          fill="rgba(15,23,42,0.6)"
-        >
-          {x.label}
-        </text>
-      ))}
-
-      <polyline points={poly("realized")} fill="none" stroke="#047857" strokeWidth={2} />
-      <polyline points={poly("potential")} fill="none" stroke="#1d4ed8" strokeWidth={2} strokeDasharray="4 3" />
-
-      <g>
-        <rect x={padding.left} y={10} width={10} height={10} fill="#047857" rx={2} />
-        <text x={padding.left + 14} y={19} fontSize={12} fill="rgba(15,23,42,0.8)">
-          Gerçekleşen Danışmanlık
-        </text>
-        <rect x={padding.left + 190} y={10} width={10} height={10} fill="#1d4ed8" rx={2} />
-        <text x={padding.left + 204} y={19} fontSize={12} fill="rgba(15,23,42,0.8)">
-          Potansiyel Danışmanlık
-        </text>
-      </g>
-    </svg>
-  );
-}
 
 export default function Page() {
   const [state, setState] = useState<
@@ -194,20 +146,16 @@ export default function Page() {
   >({ status: "loading" });
 
   const [consultancyState, setConsultancyState] = useState<
-    | { status: "loading" }
-    | { status: "error"; message: string }
-    | { status: "success"; data: ConsultancyRevenueRow[] }
+    { status: "loading" } | { status: "error"; message: string } | { status: "success"; data: ConsultancyRevenueRow[] }
   >({ status: "loading" });
 
   const [potentialState, setPotentialState] = useState<
-    | { status: "loading" }
-    | { status: "error"; message: string }
-    | { status: "success"; data: PotentialRevenueRow[] }
+    { status: "loading" } | { status: "error"; message: string } | { status: "success"; data: PotentialRevenueRow[] }
   >({ status: "loading" });
 
   const [search, setSearch] = useState("");
-  const toolbarRef = useRef<HTMLDivElement | null>(null);
-  const [toolbarHeight, setToolbarHeight] = useState(0);
+  /** null = tüm dönem. */
+  const [period, setPeriod] = useState<number | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -287,408 +235,483 @@ export default function Page() {
 
   const columns = useMemo(() => (state.status === "success" ? pickColumns(state.data) : []), [state]);
 
+  /** Dönem çipleri: yüklenen aylık verideki yıllar (yeniden eskiye). */
+  const years = useMemo(() => {
+    const set = new Set<number>();
+    if (consultancyState.status === "success") consultancyState.data.forEach((r) => set.add(r.year));
+    if (potentialState.status === "success") potentialState.data.forEach((r) => set.add(r.year));
+    return Array.from(set).sort((a, b) => b - a);
+  }, [consultancyState, potentialState]);
+
+  const consultancyRows = useMemo(
+    () =>
+      consultancyState.status === "success"
+        ? consultancyState.data.filter((r) => period == null || r.year === period)
+        : [],
+    [consultancyState, period],
+  );
+
+  const potentialRows = useMemo(
+    () =>
+      potentialState.status === "success" ? potentialState.data.filter((r) => period == null || r.year === period) : [],
+    [potentialState, period],
+  );
+
   const approvedSummary = useMemo(() => {
-    if (consultancyState.status !== "success") return { totalConsultancy: 0, offerCount: 0 };
-    const totalConsultancy = consultancyState.data.reduce((acc, r) => acc + (r.consultancyTotal || 0), 0);
-    const offerCount = consultancyState.data.reduce((acc, r) => acc + (r.offerCount || 0), 0);
-    return { totalConsultancy, offerCount };
-  }, [consultancyState]);
+    if (consultancyState.status !== "success") {
+      return { totalConsultancy: 0, offerCount: 0, vehicleCount: 0, months: 1, monthlyAverage: 0 };
+    }
+
+    const totalConsultancy = consultancyRows.reduce((acc, r) => acc + (r.consultancyTotal || 0), 0);
+    const offerCount = consultancyRows.reduce((acc, r) => acc + (r.offerCount || 0), 0);
+    const vehicleCount = consultancyRows.reduce((acc, r) => acc + (r.vehicleCount || 0), 0);
+
+    const months = monthsElapsed(period);
+    const monthlyAverage = months > 0 ? totalConsultancy / months : 0;
+
+    return { totalConsultancy, offerCount, vehicleCount, months, monthlyAverage };
+  }, [consultancyState.status, consultancyRows, period]);
 
   const potentialSummary = useMemo(() => {
     if (potentialState.status !== "success") return { totalConsultancy: 0, offerCount: 0 };
-    const totalConsultancy = potentialState.data.reduce((acc, r) => acc + (r.consultancyTotal || 0), 0);
-    const offerCount = potentialState.data.reduce((acc, r) => acc + (r.offerCount || 0), 0);
+    const totalConsultancy = potentialRows.reduce((acc, r) => acc + (r.consultancyTotal || 0), 0);
+    const offerCount = potentialRows.reduce((acc, r) => acc + (r.offerCount || 0), 0);
     return { totalConsultancy, offerCount };
-  }, [potentialState]);
+  }, [potentialState.status, potentialRows]);
 
   const revenueChartPoints: RevenueChartPoint[] = useMemo(() => {
     if (consultancyState.status !== "success" && potentialState.status !== "success") return [];
 
     const map = new Map<string, RevenueChartPoint>();
+    const slot = (r: ConsultancyRevenueRow) => {
+      const key = `${r.year}-${String(r.month).padStart(2, "0")}`;
+      const existing = map.get(key) ?? {
+        key,
+        year: r.year,
+        month: r.month,
+        realized: 0,
+        potential: 0,
+        offerCount: 0,
+        vehicleCount: 0,
+        potentialOffers: 0,
+      };
+      map.set(key, existing);
+      return existing;
+    };
 
-    if (consultancyState.status === "success") {
-      for (const r of consultancyState.data) {
-        const key = `${r.year}-${String(r.month).padStart(2, "0")}`;
-        const existing = map.get(key) ?? {
-          key,
-          label: formatMonthLabel(r.year, r.month),
-          realized: 0,
-          potential: 0,
-        };
-        existing.realized += r.consultancyTotal || 0;
-        map.set(key, existing);
-      }
+    for (const r of consultancyRows) {
+      const p = slot(r);
+      p.realized += r.consultancyTotal || 0;
+      p.offerCount += r.offerCount || 0;
+      p.vehicleCount += r.vehicleCount || 0;
     }
 
-    if (potentialState.status === "success") {
-      for (const r of potentialState.data) {
-        const key = `${r.year}-${String(r.month).padStart(2, "0")}`;
-        const existing = map.get(key) ?? {
-          key,
-          label: formatMonthLabel(r.year, r.month),
-          realized: 0,
-          potential: 0,
-        };
-        existing.potential += r.consultancyTotal || 0;
-        map.set(key, existing);
-      }
+    for (const r of potentialRows) {
+      const p = slot(r);
+      p.potential += r.consultancyTotal || 0;
+      p.potentialOffers += r.offerCount || 0;
     }
 
     return Array.from(map.values()).sort((a, b) => a.key.localeCompare(b.key));
-  }, [consultancyState, potentialState]);
+  }, [consultancyState.status, potentialState.status, consultancyRows, potentialRows]);
 
-  useEffect(() => {
-    if (state.status !== "success") {
-      setToolbarHeight(0);
-      return;
-    }
-    const el = toolbarRef.current;
-    if (!el) return;
+  const barPoints: BarPoint[] = useMemo(() => {
+    const peak = revenueChartPoints.reduce<RevenueChartPoint | null>(
+      (best, p) => (p.realized > 0 && (!best || p.realized > best.realized) ? p : best),
+      null,
+    );
+    return revenueChartPoints.map((p, i) => {
+      const prev = revenueChartPoints[i - 1];
+      return {
+        key: p.key,
+        short: MONTHS_SHORT[p.month - 1] ?? String(p.month),
+        year: !prev || prev.year !== p.year ? String(p.year) : undefined,
+        long: formatMonthLong(p.year, p.month),
+        values: [p.realized, p.potential],
+        topLabel:
+          peak && p.key === peak.key
+            ? formatInt(p.realized)
+            : p.potential > 0
+              ? `+${formatInt(p.potential)}`
+              : undefined,
+      };
+    });
+  }, [revenueChartPoints]);
 
-    const update = () => setToolbarHeight(el.getBoundingClientRect().height);
-    const raf = requestAnimationFrame(() => update());
-    if (typeof ResizeObserver === "undefined") return () => cancelAnimationFrame(raf);
+  const peakIndex = useMemo(() => {
+    let best = -1;
+    revenueChartPoints.forEach((p, i) => {
+      if (best < 0 || p.realized > revenueChartPoints[best].realized) best = i;
+    });
+    return best < 0 ? undefined : best;
+  }, [revenueChartPoints]);
 
-    const ro = new ResizeObserver(() => update());
-    ro.observe(el);
-    return () => {
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-    };
-  }, [state.status]);
+  const rangeLabel =
+    revenueChartPoints.length > 0
+      ? `${formatMonthShort(revenueChartPoints[0].year, revenueChartPoints[0].month)} – ${formatMonthShort(
+          revenueChartPoints[revenueChartPoints.length - 1].year,
+          revenueChartPoints[revenueChartPoints.length - 1].month,
+        )}`
+      : "Eylül 2025 itibarıyla";
+
+  const periodLabel = period == null ? "Tüm dönem" : String(period);
 
   return (
-    <main style={{ padding: 16, fontSize: 14, lineHeight: 1.35, background: "#f9fafb", minHeight: "100vh" }}>
-      <h1 style={{ margin: 0, fontSize: 22, letterSpacing: "-0.01em" }}>Raporlar</h1>
-      <p style={{ marginTop: 6, marginBottom: 0, color: "rgba(17,24,39,0.7)", fontSize: 13.5 }}>
-        Gerçekleşen ve potansiyel danışmanlık gelirlerini ay bazında takip edin.
-      </p>
-
-      {(consultancyState.status === "success" || potentialState.status === "success") && (
-        <section
-          style={{
-            marginTop: 16,
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 12,
-          }}
-        >
-          {consultancyState.status === "success" && (
-            <div
-              style={{
-                flex: "1 1 220px",
-                minWidth: 220,
-                padding: 14,
-                borderRadius: 12,
-                border: "1px solid rgba(15,118,110,0.16)",
-                background: "linear-gradient(135deg, #ecfdf5, #ffffff)",
-              }}
-            >
-              <div style={{ fontSize: 12, textTransform: "uppercase", letterSpacing: "0.06em", color: "#047857" }}>
-                Gerçekleşen Danışmanlık
-              </div>
-              <div style={{ marginTop: 6, fontSize: 20, fontWeight: 600 }}>
-                {formatMoneyTry(approvedSummary.totalConsultancy)}
-              </div>
-              <div style={{ marginTop: 4, fontSize: 12.5, color: "rgba(17,24,39,0.7)" }}>
-                Toplam {approvedSummary.offerCount} onaylı teklif
-              </div>
-            </div>
-          )}
-
-          {potentialState.status === "success" && (
-            <div
-              style={{
-                flex: "1 1 220px",
-                minWidth: 220,
-                padding: 14,
-                borderRadius: 12,
-                border: "1px solid rgba(59,130,246,0.16)",
-                background: "linear-gradient(135deg, #eff6ff, #ffffff)",
-              }}
-            >
-              <div style={{ fontSize: 12, textTransform: "uppercase", letterSpacing: "0.06em", color: "#1d4ed8" }}>
-                Potansiyel Danışmanlık
-              </div>
-              <div style={{ marginTop: 6, fontSize: 20, fontWeight: 600 }}>
-                {formatMoneyTry(potentialSummary.totalConsultancy)}
-              </div>
-              <div style={{ marginTop: 4, fontSize: 12.5, color: "rgba(17,24,39,0.7)" }}>
-                Toplam {potentialSummary.offerCount} gönderilen teklif
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
-      <section style={{ marginTop: 18 }}>
-        <h2 style={{ margin: 0, fontSize: 16 }}>Danışmanlık Geliri (Onaylı Teklifler) — Aylık Özet</h2>
-        {consultancyState.status === "loading" ? <p style={{ marginTop: 8 }}>Loading…</p> : null}
-        {consultancyState.status === "error" ? (
-          <p style={{ marginTop: 8, color: "#b91c1c" }}>{consultancyState.message}</p>
-        ) : null}
-
-        {consultancyState.status === "success" ? (
-          <div
-            style={{
-              marginTop: 8,
-              border: "1px solid rgba(0,0,0,0.12)",
-              borderRadius: 12,
-              background: "var(--surface)",
-              overflow: "auto",
-              maxHeight: 260,
-            }}
-          >
-            <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0 }}>
-              <thead>
-                <tr>
-                  {[
-                    "Yıl",
-                    "Ay",
-                    "Onaylı Teklif",
-                    "Danışmanlık Toplamı",
-                  ].map((h) => (
-                    <th
-                      key={h}
-                      style={{
-                        background: "#f3f4f6",
-                        textAlign: "left",
-                        padding: "10px 12px",
-                        whiteSpace: "nowrap",
-                        fontSize: 12.5,
-                        boxShadow: "inset 0 -1px 0 rgba(0,0,0,0.08)",
-                      }}
-                    >
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {consultancyState.data.map((r, i) => (
-                  <tr key={`${r.year}-${r.month}-${i}`}>
-                    <td style={{ padding: "10px 12px", fontSize: 13.5, whiteSpace: "nowrap" }}>{r.year}</td>
-                    <td style={{ padding: "10px 12px", fontSize: 13.5, whiteSpace: "nowrap" }}>
-                      {formatMonthLabel(r.year, r.month)}
-                    </td>
-                    <td style={{ padding: "10px 12px", fontSize: 13.5, whiteSpace: "nowrap" }}>{r.offerCount}</td>
-                    <td style={{ padding: "10px 12px", fontSize: 13.5, whiteSpace: "nowrap" }}>{formatMoneyTry(r.consultancyTotal)}</td>
-                  </tr>
-                ))}
-                {consultancyState.data.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} style={{ padding: 14, color: "rgba(17,24,39,0.7)", fontStyle: "italic" }}>
-                      Henüz onaylı teklif yok.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
-      </section>
-
-      {revenueChartPoints.length > 0 && (
-        <section style={{ marginTop: 18 }}>
-          <h2 style={{ margin: 0, fontSize: 16 }}>Aylık Danışmanlık Geliri — Gerçekleşen vs Potansiyel</h2>
-          <p style={{ marginTop: 4, marginBottom: 0, fontSize: 12.5, color: "rgba(17,24,39,0.7)" }}>
-            Onaylı ve gönderilen tekliflerin danışmanlık tutarlarını tek grafikte karşılaştırın.
-          </p>
-          <div style={{ marginTop: 10 }}>
-            <RevenueLineChart points={revenueChartPoints} />
-          </div>
-        </section>
-      )}
-
-      <section style={{ marginTop: 12 }}>
-        <h2 style={{ margin: 0, fontSize: 16 }}>Potansiyel Danışmanlık Geliri (Gönderilen Teklifler) — Aylık Özet</h2>
-        {potentialState.status === "loading" ? <p style={{ marginTop: 8 }}>Loading…</p> : null}
-        {potentialState.status === "error" ? (
-          <p style={{ marginTop: 8, color: "#b91c1c" }}>{potentialState.message}</p>
-        ) : null}
-
-        {potentialState.status === "success" ? (
-          <div
-            style={{
-              marginTop: 8,
-              border: "1px solid rgba(0,0,0,0.12)",
-              borderRadius: 12,
-              background: "var(--surface)",
-              overflow: "auto",
-              maxHeight: 260,
-            }}
-          >
-            <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0 }}>
-              <thead>
-                <tr>
-                  {[
-                    "Yıl",
-                    "Ay",
-                    "Gönderilen Teklif",
-                    "Potansiyel Danışmanlık Toplamı",
-                  ].map((h) => (
-                    <th
-                      key={h}
-                      style={{
-                        background: "#f3f4f6",
-                        textAlign: "left",
-                        padding: "10px 12px",
-                        whiteSpace: "nowrap",
-                        fontSize: 12.5,
-                        boxShadow: "inset 0 -1px 0 rgba(0,0,0,0.08)",
-                      }}
-                    >
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {potentialState.data.map((r, i) => (
-                  <tr key={`${r.year}-${r.month}-${i}`}>
-                    <td style={{ padding: "10px 12px", fontSize: 13.5, whiteSpace: "nowrap" }}>{r.year}</td>
-                    <td style={{ padding: "10px 12px", fontSize: 13.5, whiteSpace: "nowrap" }}>
-                      {formatMonthLabel(r.year, r.month)}
-                    </td>
-                    <td style={{ padding: "10px 12px", fontSize: 13.5, whiteSpace: "nowrap" }}>{r.offerCount}</td>
-                    <td style={{ padding: "10px 12px", fontSize: 13.5, whiteSpace: "nowrap" }}>{formatMoneyTry(r.consultancyTotal)}</td>
-                  </tr>
-                ))}
-                {potentialState.data.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} style={{ padding: 14, color: "rgba(17,24,39,0.7)", fontStyle: "italic" }}>
-                      Henüz gönderilen teklif yok.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
-      </section>
-
-      <ApprovedConsultancyReport />
-
-      {state.status === "loading" && <p style={{ marginTop: 12 }}>Loading…</p>}
-      {state.status === "error" && <p style={{ marginTop: 12, color: "#b91c1c" }}>{state.message}</p>}
-
-      {state.status === "success" && (
-        <div
-          style={{
-            marginTop: 12,
-            border: "1px solid rgba(0,0,0,0.12)",
-            borderRadius: 12,
-            background: "var(--surface)",
-            overflow: "auto",
-            maxHeight: "72vh",
-          }}
-        >
-          <div
-            ref={toolbarRef}
-            style={{
-              position: "sticky",
-              top: 0,
-              zIndex: 5,
-              background: "#fff",
-              padding: 10,
-              borderBottom: "1px solid rgba(0,0,0,0.08)",
-            }}
-          >
-            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Ara: gelir kayıtları"
-                aria-label="Rapor arama"
-                style={{
-                  width: "min(680px, 100%)",
-                  border: "1px solid rgba(0,0,0,0.15)",
-                  borderRadius: 10,
-                  padding: "9px 11px",
-                  fontSize: 13.5,
-                }}
-              />
-              {search.trim() ? (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  style={{
-                    border: "1px solid rgba(0,0,0,0.15)",
-                    background: "white",
-                    borderRadius: 10,
-                    padding: "7px 11px",
-                    cursor: "pointer",
-                    fontSize: 13.5,
-                  }}
-                >
-                  Temizle
-                </button>
-              ) : null}
-              <span style={{ color: "rgba(17,24,39,0.7)" }}>{filtered.length} / {state.data.length}</span>
-            </div>
-          </div>
-
-          <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0, minWidth: 900 }}>
-            <thead>
-              <tr>
-                {columns.map((key) => (
-                  <th
-                    key={key}
-                    style={{
-                      position: "sticky",
-                      top: toolbarHeight,
-                      zIndex: 4,
-                      background: "#f3f4f6",
-                      boxShadow: "inset 0 -1px 0 rgba(0,0,0,0.08)",
-                      textAlign: "left",
-                      padding: "10px 12px",
-                      whiteSpace: "nowrap",
-                      fontSize: 12.5,
-                    }}
-                  >
-                    {key}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((row, index) => {
-                const id = getString(row, "id") || String(index);
-                return (
-                  <tr
-                    key={id}
-                    style={{ borderTop: index === 0 ? "none" : "1px solid rgba(0,0,0,0.08)" }}
-                  >
-                    {columns.map((key) => (
-                      <td key={key} style={{ padding: "10px 12px", fontSize: 13.5, whiteSpace: "nowrap" }}>
-                        {row[key] == null ? "-" : typeof row[key] === "string" ? row[key] : JSON.stringify(row[key])}
-                      </td>
-                    ))}
-                  </tr>
-                );
-              })}
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={Math.max(columns.length, 1)} style={{ padding: 14, color: "rgba(17,24,39,0.7)", fontStyle: "italic" }}>
-                    Sonuç bulunamadı.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
+    <main className={ui.page}>
+      <div className={ui.head}>
+        <div className={ui.titleBox}>
+          <h1 className={ui.h1}>Yönetim raporları</h1>
+          <span className={ui.meta}>Danışmanlık geliri · onaylı ve gönderilen teklifler · teklif tarihine göre</span>
         </div>
-      )}
+        {years.length > 0 ? (
+          <div className={`${ui.chips} ${ui.scrollOnMobile}`} role="group" aria-label="Dönem">
+            <button type="button" className={ui.chip} aria-pressed={period == null} onClick={() => setPeriod(null)}>
+              Tüm dönem
+            </button>
+            {years.map((y) => (
+              <button
+                key={y}
+                type="button"
+                className={ui.chip}
+                aria-pressed={period === y}
+                onClick={() => setPeriod(y)}
+              >
+                {y}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
 
-      <ul>
-        <li>/api/customers</li>
-        <li>/api/vehicles</li>
-        <li>/api/vehicle-prices</li>
-        <li>/api/dealers</li>
-        <li>/api/offers</li>
-        <li>/api/offer-dealer-prices</li>
-        <li>/api/revenue</li>
-        <li>/api/reports/consultancy-approved</li>
-      </ul>
+      {consultancyState.status === "success" || potentialState.status === "success" ? (
+        <section aria-label="Dönem özeti" className={`${ui.kpis} ${css.kpiGrid}`}>
+          {consultancyState.status === "success" ? (
+            <>
+              <div className={`${ui.kpi} ${css.kpiHero}`}>
+                <span className={`${ui.kpiLabel} ${css.heroMuted}`}>Gerçekleşen gelir</span>
+                <span className={`${ui.kpiValue} ${css.kpiNum}`}>
+                  {formatMoneyTry(approvedSummary.totalConsultancy)}
+                </span>
+                <span className={`${ui.kpiHint} ${css.heroMuted}`}>{rangeLabel}</span>
+              </div>
+              <div className={ui.kpi}>
+                <span className={ui.kpiLabel}>Aylık ortalama</span>
+                <span className={`${ui.kpiValue} ${css.kpiNum}`}>{formatMoneyTry(approvedSummary.monthlyAverage)}</span>
+                <span className={ui.kpiHint}>{formatInt(approvedSummary.months)} ay üzerinden</span>
+              </div>
+            </>
+          ) : null}
+          {potentialState.status === "success" ? (
+            <div className={ui.kpi}>
+              <span className={ui.kpiLabel}>Potansiyel gelir</span>
+              <span className={`${ui.kpiValue} ${css.kpiNum}`}>
+                {formatMoneyTry(potentialSummary.totalConsultancy)}
+              </span>
+              <span className={ui.kpiHint}>Toplam {formatInt(potentialSummary.offerCount)} gönderilen teklif</span>
+            </div>
+          ) : null}
+          {consultancyState.status === "success" ? (
+            <div className={ui.kpi}>
+              <span className={ui.kpiLabel}>Onaylı teklif</span>
+              <span className={`${ui.kpiValue} ${css.kpiNum}`}>{formatInt(approvedSummary.offerCount)}</span>
+              <span className={ui.kpiHint}>{formatInt(approvedSummary.vehicleCount)} araç alındı</span>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {revenueChartPoints.length > 0 ? (
+        <section className={ui.section} aria-labelledby="rep-chart">
+          <div className={css.chartHead}>
+            <div className={css.titleStack}>
+              <h2 id="rep-chart" className={ui.h2}>
+                Aylık danışmanlık geliri
+              </h2>
+              <span className={ui.sectionSub}>
+                {periodLabel} · teklif tarihine göre · gönderilen teklifler potansiyel olarak ayrı gösterilir
+              </span>
+            </div>
+            <ChartLegend series={REVENUE_SERIES} />
+          </div>
+
+          <PairedBarChart
+            series={REVENUE_SERIES}
+            points={barPoints}
+            height={180}
+            barWidth={14}
+            defaultIndex={peakIndex}
+            formatTick={(n) => formatInt(n)}
+            ariaLabel="Aylık gerçekleşen ve potansiyel danışmanlık geliri"
+            describe={(p) => {
+              const r = revenueChartPoints.find((x) => x.key === p.key);
+              if (!r) return p.long;
+              return `${p.long}: ${formatMoneyTry(r.realized)} gerçekleşen${
+                r.potential ? `, ${formatMoneyTry(r.potential)} potansiyel` : ""
+              }`;
+            }}
+            readout={(p) => {
+              const r = revenueChartPoints.find((x) => x.key === p.key);
+              if (!r) return <strong>{p.long}</strong>;
+              return (
+                <>
+                  <strong>{p.long}</strong>
+                  <span className={css.realized}>{formatMoneyTry(r.realized)} gerçekleşen</span>
+                  <span>{r.potential ? `${formatMoneyTry(r.potential)} potansiyel` : "potansiyel yok"}</span>
+                  <span className={ui.muted}>
+                    {formatInt(r.offerCount)} onaylı teklif · {formatInt(r.vehicleCount)} araç
+                  </span>
+                </>
+              );
+            }}
+            tableCaption="Aylık gerçekleşen ve potansiyel danışmanlık geliri"
+            table={{
+              head: ["Ay", "Gerçekleşen", "Potansiyel"],
+              rows: revenueChartPoints.map((r) => ({
+                key: r.key,
+                cells: [formatMonthLong(r.year, r.month), formatMoneyTry(r.realized), formatMoneyTry(r.potential)],
+              })),
+              foot: [
+                "Toplam",
+                formatMoneyTry(revenueChartPoints.reduce((a, r) => a + r.realized, 0)),
+                formatMoneyTry(revenueChartPoints.reduce((a, r) => a + r.potential, 0)),
+              ],
+            }}
+          />
+        </section>
+      ) : null}
+
+      <div className={css.row}>
+        <section className={`${ui.section} ${css.flush} ${css.main}`} aria-labelledby="rep-monthly">
+          <div className={css.flushHead}>
+            <div className={css.titleStack}>
+              <h2 id="rep-monthly" className={ui.h2}>
+                Aylık özet
+              </h2>
+              <span className={ui.sectionSub}>
+                Danışmanlık geliri, onaylı teklifler · kısmi onaylarda yalnızca alınan araçlar
+              </span>
+            </div>
+          </div>
+          {consultancyState.status === "loading" ? <p className={`${ui.note} ${css.emptyPad}`}>Yükleniyor…</p> : null}
+          {consultancyState.status === "error" ? (
+            <p className={`${ui.errorText} ${css.emptyPad}`}>{consultancyState.message}</p>
+          ) : null}
+          {consultancyState.status === "success" ? (
+            consultancyRows.length === 0 ? (
+              <div className={css.emptyPad}>
+                <div className={ui.empty}>Henüz onaylı teklif yok.</div>
+              </div>
+            ) : (
+              <div className={css.scroll}>
+                <table className={`${ui.tableFluid} ${css.table}`}>
+                  <thead>
+                    <tr>
+                      <th scope="col">Ay</th>
+                      <th scope="col" className={ui.right}>
+                        Onaylı teklif
+                      </th>
+                      <th scope="col" className={ui.right}>
+                        Araç
+                      </th>
+                      <th scope="col" className={ui.right}>
+                        Danışmanlık
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {consultancyRows.map((r, i) => {
+                      const zero = !r.consultancyTotal;
+                      return (
+                        <tr key={`${r.year}-${r.month}-${i}`}>
+                          <th scope="row" className={zero ? css.zero : undefined}>
+                            {formatMonthLong(r.year, r.month)}
+                          </th>
+                          <td className={`${ui.right} ${ui.num} ${zero ? css.zero : ""}`}>{r.offerCount}</td>
+                          <td className={`${ui.right} ${ui.num} ${zero ? css.zero : ""}`}>{r.vehicleCount}</td>
+                          <td className={`${ui.right} ${ui.num} ${css.fee} ${zero ? css.zero : ""}`}>
+                            {zero ? "—" : formatMoneyTry(r.consultancyTotal)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot className={css.foot}>
+                    <tr>
+                      <th scope="row">Toplam</th>
+                      <td className={`${ui.right} ${ui.num}`}>{formatInt(approvedSummary.offerCount)}</td>
+                      <td className={`${ui.right} ${ui.num}`}>{formatInt(approvedSummary.vehicleCount)}</td>
+                      <td className={`${ui.right} ${ui.num}`}>{formatMoneyTry(approvedSummary.totalConsultancy)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )
+          ) : null}
+        </section>
+
+        <section className={`${ui.section} ${css.flush} ${css.side}`} aria-labelledby="rep-potential">
+          <div className={css.flushHead}>
+            <div className={css.titleStack}>
+              <h2 id="rep-potential" className={ui.h2}>
+                Potansiyel gelir
+              </h2>
+              <span className={ui.sectionSub}>Müşteriye gönderilen teklifler · aylık</span>
+            </div>
+          </div>
+          {potentialState.status === "loading" ? <p className={`${ui.note} ${css.emptyPad}`}>Yükleniyor…</p> : null}
+          {potentialState.status === "error" ? (
+            <p className={`${ui.errorText} ${css.emptyPad}`}>{potentialState.message}</p>
+          ) : null}
+          {potentialState.status === "success" ? (
+            potentialRows.length === 0 ? (
+              <div className={css.emptyPad}>
+                <div className={ui.empty}>Henüz gönderilen teklif yok.</div>
+              </div>
+            ) : (
+              <div className={css.scroll}>
+                <table className={`${ui.tableFluid} ${css.table}`}>
+                  <thead>
+                    <tr>
+                      <th scope="col">Ay</th>
+                      <th scope="col" className={ui.right}>
+                        Gönderilen teklif
+                      </th>
+                      <th scope="col" className={ui.right}>
+                        Potansiyel
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {potentialRows.map((r, i) => (
+                      <tr key={`${r.year}-${r.month}-${i}`}>
+                        <th scope="row">{formatMonthLong(r.year, r.month)}</th>
+                        <td className={`${ui.right} ${ui.num}`}>{r.offerCount}</td>
+                        <td className={`${ui.right} ${ui.num} ${css.fee}`}>{formatMoneyTry(r.consultancyTotal)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className={css.foot}>
+                    <tr>
+                      <th scope="row">Toplam</th>
+                      <td className={`${ui.right} ${ui.num}`}>{formatInt(potentialSummary.offerCount)}</td>
+                      <td className={`${ui.right} ${ui.num}`}>{formatMoneyTry(potentialSummary.totalConsultancy)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )
+          ) : null}
+        </section>
+      </div>
+
+      <ApprovedConsultancyReport year={period} />
+
+      <section className={`${ui.section} ${css.flush}`} aria-labelledby="rep-records">
+        <div className={css.flushHead}>
+          <div className={css.titleStack}>
+            <h2 id="rep-records" className={ui.h2}>
+              Gelir kayıtları
+            </h2>
+            <span className={ui.sectionSub}>Gelir tablosundaki ham kayıtlar (son 200)</span>
+          </div>
+          {state.status === "success" ? (
+            <span className={css.totalLine}>
+              {filtered.length} / {state.data.length}
+            </span>
+          ) : null}
+        </div>
+
+        {state.status === "loading" ? <p className={`${ui.note} ${css.emptyPad}`}>Yükleniyor…</p> : null}
+        {state.status === "error" ? <p className={`${ui.errorText} ${css.emptyPad}`}>{state.message}</p> : null}
+
+        {state.status === "success" ? (
+          <>
+            {state.data.length > 0 ? (
+              <div className={css.flushBar}>
+                <label className={`${ui.search} ${css.searchBox}`}>
+                  <SearchIcon />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Gelir kayıtlarında ara"
+                    aria-label="Rapor arama"
+                  />
+                </label>
+                {search.trim() ? (
+                  <button type="button" className={`${ui.btn} ${ui.btnSecondary}`} onClick={() => setSearch("")}>
+                    Temizle
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
+            {state.data.length === 0 ? (
+              <div className={css.emptyPad}>
+                <div className={ui.empty}>Gelir tablosunda kayıt yok.</div>
+              </div>
+            ) : (
+              <div className={`${css.scroll} ${css.scrollTall}`}>
+                <table className={`${ui.tableFluid} ${css.table} ${css.wideTable}`}>
+                  <thead>
+                    <tr>
+                      {columns.map((key) => (
+                        <th key={key} scope="col">
+                          {key}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((row, index) => {
+                      const id = getString(row, "id") || String(index);
+                      return (
+                        <tr key={id}>
+                          {columns.map((key) => (
+                            <td key={key} className={css.recordCell}>
+                              {row[key] == null
+                                ? "-"
+                                : typeof row[key] === "string"
+                                  ? row[key]
+                                  : JSON.stringify(row[key])}
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    })}
+                    {filtered.length === 0 ? (
+                      <tr>
+                        <td colSpan={Math.max(columns.length, 1)} className={ui.muted}>
+                          Sonuç bulunamadı.
+                        </td>
+                      </tr>
+                    ) : null}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        ) : null}
+      </section>
     </main>
+  );
+}
+
+function SearchIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className={css.searchIcon}
+      width="16"
+      height="16"
+      viewBox="0 0 18 18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+    >
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M12.5 12.5L16 16" />
+    </svg>
   );
 }

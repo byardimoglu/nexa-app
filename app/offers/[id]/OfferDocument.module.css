@@ -1,0 +1,1251 @@
+/*
+ * Satın alma teklifi: panel ekranı (taslak "Teklif detayı ve onay") ve müşteriye
+ * giden A4 belge (taslaklar "Teklif dosyası 1/2").
+ *
+ * Kök öğe panelUi'nin .page sınıfını da taşır: --p-* renkleri, açık/koyu tema ve
+ * "panel" container query oradan gelir.
+ *
+ * Belge (.paper) her zaman beyaz kâğıttır: renkleri temaya göre değişmez, hepsi
+ * düz hex/rgba ile yazılır. color-mix() KULLANMAYIN — html2canvas desteklemiyor,
+ * e-postayla giden PDF'te o renkler kayboluyor.
+ */
+
+.root {
+  --o-wash: #f1f5ff;
+  --o-best: #14338f;
+}
+
+:global(:root[data-theme="dark"]) .root {
+  --o-wash: rgba(77, 116, 240, 0.14);
+  --o-best: #b7c8ff;
+}
+
+/* Liste sayfasındaki pencerenin içinde: kenar boşluğu pencereye göre. */
+.inModal {
+  min-height: 0;
+  padding: 20px;
+}
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.back {
+  align-self: flex-start;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--p-link);
+  text-decoration: none;
+}
+
+.back:hover {
+  text-decoration: underline;
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.titleRow > h1 {
+  overflow-wrap: anywhere;
+}
+
+.metaLink {
+  color: var(--p-link);
+  font-weight: 600;
+}
+
+.alerts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- Gösterge kutuları ---------- */
+
+.kpiDark {
+  background: var(--p-chip-on-bg);
+  border-color: var(--p-chip-on-bg);
+  color: var(--p-chip-on-fg);
+}
+
+.kpiDark > span:first-child,
+.kpiDark > span:last-child {
+  color: inherit;
+  opacity: 0.78;
+}
+
+.kpiSmall {
+  font-size: 22px;
+}
+
+/* ---------- Araçlar ve en uygun bayiler ---------- */
+
+.innerWrap {
+  border: 1px solid var(--p-border);
+  border-radius: 12px;
+  overflow-x: auto;
+}
+
+.sumTable {
+  min-width: 760px;
+  font-size: 14px;
+}
+
+.sumTable td {
+  vertical-align: top;
+}
+
+.sumTable tfoot td {
+  background: var(--p-head-bg);
+  border-top: 1px solid var(--p-border-strong);
+  border-bottom: 0;
+  font-weight: 700;
+}
+
+.bestPrice {
+  font-weight: 700;
+  color: var(--o-best);
+}
+
+/* Bayi notu uzun olabilir: özet tabloda iki satırla sınırlı. */
+.clamp2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.sumCards {
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.sumCard {
+  border: 1px solid var(--p-border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sumCardRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sumTotal {
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--o-wash);
+  color: var(--p-info-fg);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- İki sütun: ana içerik ve yan panel ---------- */
+
+.split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.mainCol {
+  flex: 999 1 520px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.sideCol {
+  flex: 1 1 300px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sideSection {
+  padding: 18px;
+  gap: 12px;
+}
+
+/* Onaylanmamış teklifte yan panel yerine üç kart yan yana. */
+.settingsRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.h2s {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.intro {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.btnRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pushRight {
+  margin-left: auto;
+}
+
+/* Seçenek düğmeleri (durum, ücret hesabı). */
+.opts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.optStack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.opt {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--p-border-strong);
+  background: var(--p-surface);
+  color: var(--p-text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+
+.opt:hover:not(:disabled) {
+  border-color: var(--p-primary);
+}
+
+.opt:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.opt[aria-pressed="true"] {
+  border: 2px solid var(--p-primary);
+  padding: 7px 11px;
+  background: var(--o-wash);
+}
+
+.opt:focus-visible,
+.stepBtn:focus-visible {
+  outline: 2px solid var(--p-primary);
+  outline-offset: 2px;
+}
+
+.optTitle {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.optSub {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--p-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Müşteri ne aldı? ---------- */
+
+.takeList {
+  display: flex;
+  flex-direction: column;
+}
+
+.takeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--p-border);
+}
+
+.takeName {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stepBtn {
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  border: 1px solid var(--p-border-strong);
+  background: var(--p-surface);
+  color: var(--p-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+}
+
+.stepBtn:hover:not(:disabled) {
+  background: var(--p-hover);
+}
+
+.stepBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.stepper .stepInput {
+  flex: none;
+  width: 64px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.stepOf {
+  min-width: 34px;
+  font-weight: 600;
+  color: var(--p-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.takeFee {
+  min-width: 120px;
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.takeBand {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--o-wash);
+  color: var(--p-info-fg);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Bayi fiyatları (düzenleme) ---------- */
+
+.ctl {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--p-border-strong);
+  border-radius: 8px;
+  background: var(--p-surface);
+  color: var(--p-text);
+  font: inherit;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ctl:focus-visible {
+  outline: 2px solid var(--p-primary);
+  outline-offset: 1px;
+}
+
+.ctlNum {
+  text-align: right;
+}
+
+.editor {
+  container-type: inline-size;
+  container-name: offer-editor;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.vehBlock {
+  border: 1px solid var(--p-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.vehHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--p-head-bg);
+  border-bottom: 1px solid var(--p-border);
+}
+
+.vehThumb {
+  width: 76px;
+  height: 46px;
+  object-fit: contain;
+  flex: none;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid var(--p-border);
+}
+
+.vehTitle {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vehRank {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--p-info-fg);
+}
+
+.vehName {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.vehFields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.miniField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--p-text-2);
+}
+
+.miniCount {
+  width: 76px;
+}
+
+.miniMoney {
+  width: 140px;
+}
+
+/* Satırlar tablo gibi dizilir; dar kapta iki-dört sütunlu forma döner. */
+.qHead,
+.qRow {
+  display: grid;
+  grid-template-columns:
+    minmax(140px, 1.3fr) 92px repeat(3, minmax(104px, 1fr)) 86px 72px
+    minmax(140px, 1.6fr);
+  gap: 8px;
+  align-items: center;
+  padding: 8px 14px;
+}
+
+.qHead {
+  padding-top: 10px;
+  padding-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--p-muted);
+  border-bottom: 1px solid var(--p-border);
+}
+
+.qRow + .qRow {
+  border-top: 1px solid var(--p-border);
+}
+
+.qRowBest {
+  background: var(--o-wash);
+}
+
+.qCell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.qLabel {
+  display: none;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--p-muted);
+}
+
+.qDealerName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+}
+
+.right {
+  text-align: right;
+}
+
+@container offer-editor (max-width: 960px) {
+  .qHead {
+    display: none;
+  }
+
+  .qRow {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: end;
+    padding: 12px 14px;
+  }
+
+  .qDealer {
+    grid-column: 1 / -1;
+  }
+
+  .qNote {
+    grid-column: span 2;
+  }
+
+  .qLabel {
+    display: block;
+  }
+}
+
+@container offer-editor (max-width: 520px) {
+  .qRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .qNote {
+    grid-column: 1 / -1;
+  }
+
+  .vehFields {
+    width: 100%;
+  }
+
+  .vehFields > label {
+    flex: 1 1 0;
+  }
+
+  .miniCount,
+  .miniMoney {
+    width: 100%;
+  }
+}
+
+/* ---------- Müşteri dosyası önizlemesi ---------- */
+
+.paperScroll {
+  overflow-x: auto;
+  padding: 2px 2px 12px;
+}
+
+@container panel (max-width: 640px) {
+  .kpiSmall {
+    font-size: 20px;
+  }
+
+  .takeFee {
+    margin-left: 0;
+    align-items: flex-start;
+  }
+
+  .pushRight {
+    margin-left: 0;
+    flex: 1 1 100%;
+  }
+
+  .opts {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* =====================================================================
+   A4 belge
+   ===================================================================== */
+
+.paper {
+  --d-ink: #0b1324;
+  --d-ink-2: #33415c;
+  --d-muted: #5b6b82;
+  --d-line: #c9d3e1;
+  --d-accent: #1d47c9;
+  --d-accent-deep: #14338f;
+  --d-wash: #f1f5ff;
+  --d-chip: #dce5ff;
+  --d-dark: #0b1324;
+  --d-dark-soft: #c9d3e1;
+  --d-dark-line: #33415c;
+  --d-sans: var(--font-inter), system-ui, "Segoe UI", sans-serif;
+  --d-display: var(--font-space-grotesk), var(--font-inter), system-ui, sans-serif;
+
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 794px;
+  min-width: 640px;
+  margin: 0 auto;
+  padding: 48px 56px;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  color: var(--d-ink);
+  font-family: var(--d-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  border: 1px solid #e3e8ef;
+  border-radius: 4px;
+  box-shadow: 0 1px 2px rgba(11, 19, 36, 0.06), 0 12px 32px rgba(11, 19, 36, 0.08);
+}
+
+:global(:root[data-theme="dark"]) .paper {
+  border-color: transparent;
+}
+
+.paper *,
+.paper *::before,
+.paper *::after {
+  box-sizing: border-box;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.letterhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--d-ink);
+}
+
+.brand {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.logo {
+  color: var(--d-ink);
+}
+
+.tagline {
+  font-size: 12px;
+  color: var(--d-ink-2);
+}
+
+.docMeta {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 14px;
+  row-gap: 3px;
+  font-size: 12.5px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.docMeta dt {
+  color: var(--d-muted);
+}
+
+.docMeta dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.docMetaCode {
+  font-weight: 700 !important;
+}
+
+.titleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 20px;
+}
+
+.docTitle {
+  margin: 0;
+  font-family: var(--d-display);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.docSubtitle {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--d-ink-2);
+}
+
+.partyStrip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+  padding: 12px 0;
+  border-top: 1px solid var(--d-line);
+  border-bottom: 1px solid var(--d-line);
+}
+
+.party {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--d-muted);
+}
+
+.fieldValue {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Sonuç paneli */
+.verdict {
+  margin-top: 18px;
+  padding: 20px 22px;
+  border-radius: 12px;
+  background: var(--d-dark);
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.kicker {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--d-dark-soft);
+}
+
+.chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stepK {
+  font-size: 12px;
+  color: var(--d-dark-soft);
+}
+
+.stepV {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.op {
+  padding-bottom: 1px;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--d-dark-soft);
+}
+
+.net {
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+}
+
+.netV {
+  font-family: var(--d-display);
+  font-size: 36px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.netNone {
+  max-width: 28ch;
+  font-family: var(--d-display);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.netBelow {
+  margin-left: 0;
+  align-items: flex-start;
+  text-align: left;
+  padding-top: 14px;
+  border-top: 1px solid var(--d-dark-line);
+}
+
+.brief {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #e3e8ef;
+}
+
+.brief strong {
+  color: #ffffff;
+}
+
+/* Bölüm başlıkları */
+.secHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.secTitle {
+  margin: 0;
+  font-family: var(--d-display);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.secHint {
+  font-size: 12px;
+  color: var(--d-ink-2);
+  text-align: right;
+}
+
+/* Marka / model karşılaştırması */
+.cmp {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmp th,
+.cmp td {
+  text-align: left;
+  vertical-align: top;
+}
+
+.cmp thead th {
+  padding: 0 6px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--d-ink-2);
+  border-bottom: 1px solid var(--d-ink);
+  vertical-align: bottom;
+}
+
+.cmp tbody td {
+  padding: 9px 6px;
+  border-bottom: 1px solid var(--d-line);
+}
+
+.cmp tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.cmp tfoot td {
+  padding: 10px 6px 0;
+  border-top: 1px solid var(--d-ink);
+  font-weight: 700;
+}
+
+.cmp th:first-child,
+.cmp td:first-child {
+  padding-left: 0;
+}
+
+.cmp th:last-child,
+.cmp td:last-child {
+  padding-right: 0;
+}
+
+.r {
+  text-align: right !important;
+}
+
+.strongCell {
+  font-weight: 700;
+}
+
+.vName {
+  display: block;
+  font-weight: 700;
+}
+
+.vSub {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--d-ink-2);
+}
+
+.bestNum {
+  font-weight: 700;
+  color: var(--d-accent-deep);
+}
+
+.calcSub {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--d-ink-2);
+}
+
+.mutedCell {
+  font-weight: 400;
+  color: var(--d-muted);
+}
+
+.howto {
+  margin: 18px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--d-ink-2);
+}
+
+.howto strong {
+  color: var(--d-ink);
+}
+
+/* Araç bazında bayi teklifleri */
+.qVeh {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.qVeh + .qVeh {
+  margin-top: 14px;
+}
+
+.qVehTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.chipDoc {
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--d-chip);
+  color: var(--d-accent-deep);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.qVehName {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.qVehMeta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 12.5px;
+  color: var(--d-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.qVehBest {
+  font-weight: 700;
+  color: var(--d-accent-deep);
+}
+
+.qt {
+  width: 100%;
+  margin-top: 2px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.qt th,
+.qt td {
+  text-align: left;
+  vertical-align: top;
+}
+
+.qt thead th {
+  padding: 4px 6px 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--d-ink-2);
+  border-bottom: 1px solid var(--d-ink);
+  vertical-align: bottom;
+}
+
+.qt tbody td {
+  padding: 5px 6px;
+  line-height: 1.4;
+  border-bottom: 1px solid var(--d-line);
+  overflow-wrap: anywhere;
+}
+
+/* Fiyatlar ortadan bölünmesin (dar ekranda "1.240.00 / 0" olmasın). */
+.qt tbody td.r {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+.qt tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.qt th:first-child {
+  padding-left: 0;
+}
+
+.qt td:first-child {
+  padding-left: 4px;
+}
+
+.qt th:last-child {
+  padding-right: 0;
+}
+
+/* Kredili fiyat sağa, kredi koşulu sola yaslı: aralarında nefes payı. */
+.qt th:nth-child(5),
+.qt td:nth-child(5) {
+  padding-left: 14px;
+}
+
+.qt td:last-child {
+  padding-right: 4px;
+}
+
+.qBestRow td {
+  background: var(--d-wash);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.qRank {
+  font-weight: 600;
+}
+
+.qBestRow .qRank {
+  font-weight: 700;
+  color: var(--d-accent-deep);
+}
+
+.dealerCell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dealerBest {
+  font-weight: 700;
+}
+
+.pill {
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--d-accent);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.qBestPrice {
+  font-weight: 700;
+  color: var(--d-accent-deep);
+}
+
+/* Bilgilendirme ve altbilgi */
+.info {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.infoTitle {
+  margin: 0 0 2px;
+  font-family: var(--d-display);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.info p {
+  margin: 0;
+}
+
+.docFoot {
+  margin-top: 24px;
+  padding-top: 8px;
+  border-top: 1px solid var(--d-line);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 16px;
+  font-size: 12px;
+  color: var(--d-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.contacts {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.contacts > div {
+  display: flex;
+  gap: 6px;
+}
+
+.contacts dt {
+  color: var(--d-muted);
+}
+
+.contacts dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--d-ink);
+}
+
+/* ---------------------------------------------------------------
+   Ekran / baskı ayrımı
+   --------------------------------------------------------------- */
+
+/*
+ * html2canvas ekrandaki hâli fotoğraflar; e-posta PDF'i çekilirken bu sınıf
+ * kâğıdın kendisine eklenir: gölge ve çerçeve görüntüye girmesin.
+ */
+.capturing {
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+@media print {
+  .root {
+    display: block !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .noPrint {
+    display: none !important;
+  }
+
+  .paperScroll {
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  .paper {
+    /* Tek A4 sayfaya sığdırma ölçeği preparePrint tarafından set edilir. */
+    zoom: var(--nexa-print-scale, 1);
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .letterhead,
+  .partyStrip,
+  .verdict,
+  .cmpSection,
+  .qVeh,
+  .info,
+  .docFoot {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .secHead {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+}

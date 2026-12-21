@@ -1,7 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
+import ui from "@/app/_components/panelUi.module.css";
+
+import css from "./reports.module.css";
 
 type ApiOk = {
   ok: true;
@@ -25,12 +29,6 @@ function normalize(value: string) {
     .trim();
 }
 
-function getString(row: unknown, key: string): string {
-  if (!row || typeof row !== "object") return "";
-  const value = (row as Record<string, unknown>)[key];
-  return typeof value === "string" ? value : "";
-}
-
 function getNumber(row: unknown, key: string): number | null {
   if (!row || typeof row !== "object") return null;
   const value = (row as Record<string, unknown>)[key];
@@ -39,7 +37,7 @@ function getNumber(row: unknown, key: string): number | null {
 
 function formatMoneyTry(value: number | null): string {
   return typeof value === "number" && Number.isFinite(value)
-    ? new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 }).format(value)
+    ? `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(value)} ₺`
     : "-";
 }
 
@@ -65,11 +63,7 @@ function getEffectiveOfferDate(row: unknown): Date | null {
   const approvedDate = r["approved_date"];
   const createdAt = r["created_at"];
 
-  return (
-    parseDateLike(offerDate) ??
-    parseDateLike(approvedDate) ??
-    parseDateLike(createdAt)
-  );
+  return parseDateLike(offerDate) ?? parseDateLike(approvedDate) ?? parseDateLike(createdAt);
 }
 
 function formatEffectiveOfferDate(row: unknown): string {
@@ -78,19 +72,21 @@ function formatEffectiveOfferDate(row: unknown): string {
   return d.toLocaleDateString("tr-TR");
 }
 
+function formatApprovedDate(row: unknown): string {
+  if (!row || typeof row !== "object") return "-";
+  const d = parseDateLike((row as Record<string, unknown>)["approved_date"]);
+  return d ? d.toLocaleDateString("tr-TR") : "-";
+}
+
 function customerLabel(customer: unknown, fallbackId: string): string {
   if (customer && typeof customer === "object") {
     const c = customer as Record<string, unknown>;
     const company = typeof c.company_name === "string" ? c.company_name : "";
 
     const first =
-      (typeof c.first_name === "string" && c.first_name) ||
-      (typeof c.firstname === "string" && c.firstname) ||
-      "";
+      (typeof c.first_name === "string" && c.first_name) || (typeof c.firstname === "string" && c.firstname) || "";
     const last =
-      (typeof c.last_name === "string" && c.last_name) ||
-      (typeof c.lastname === "string" && c.lastname) ||
-      "";
+      (typeof c.last_name === "string" && c.last_name) || (typeof c.lastname === "string" && c.lastname) || "";
     const fullName = [first, last].filter(Boolean).join(" ").trim();
     const name =
       company ||
@@ -106,37 +102,139 @@ function customerLabel(customer: unknown, fallbackId: string): string {
   return fallbackId || "-";
 }
 
-function vehicleLabel(vehicle: unknown, fallbackId: string): string {
+/** Araç adı iki satır: marka ve model kalın, paket ve motor altında. */
+function vehicleParts(vehicle: unknown, fallbackId: string): { title: string; sub: string } {
   if (vehicle && typeof vehicle === "object") {
     const v = vehicle as Record<string, unknown>;
+    const str = (key: string) => (typeof v[key] === "string" && v[key] ? (v[key] as string) : null);
 
-    const parts = [
-      typeof v.brand === "string" ? v.brand : null,
-      typeof v.make === "string" ? v.make : null,
-      typeof v.model === "string" ? v.model : null,
-      typeof v.package_name === "string" ? v.package_name : null,
-      typeof v.engine_power === "string" ? v.engine_power : null,
-      typeof v.trim === "string" ? v.trim : null,
-      typeof v.version === "string" ? v.version : null,
-      typeof v.engine === "string" ? v.engine : null,
-      typeof v.fuel === "string" ? v.fuel : null,
-      typeof v.gearbox === "string" ? v.gearbox : null,
+    const head = [str("brand"), str("make"), str("model")].filter((p): p is string => Boolean(p));
+    const rest = [
+      str("package_name"),
+      str("engine_power"),
+      str("trim"),
+      str("version"),
+      str("engine"),
+      str("fuel"),
+      str("gearbox"),
     ].filter((p): p is string => Boolean(p));
 
-    if (parts.length > 0) return parts.join(" ");
+    if (head.length > 0) return { title: head.join(" "), sub: rest.join(" ") };
+    if (rest.length > 0) return { title: rest.join(" "), sub: "" };
 
-    const name =
-      (typeof v.vehicle_name === "string" && v.vehicle_name) ||
-      (typeof v.name === "string" && v.name) ||
-      "";
-
-    if (name) return name;
+    const name = str("vehicle_name") || str("name") || "";
+    if (name) return { title: name, sub: "" };
   }
 
-  return fallbackId || "-";
+  return { title: fallbackId || "-", sub: "" };
 }
 
-export function ApprovedConsultancyReport() {
+function vehicleLabel(vehicle: unknown, fallbackId: string): string {
+  const { title, sub } = vehicleParts(vehicle, fallbackId);
+  return sub ? `${title} ${sub}` : title;
+}
+
+type ApprovedVehicleRow = { vehicle_id: string; count: number; vehicle: unknown };
+
+type ViewRow = {
+  id: string;
+  offerNo: string;
+  customer: string;
+  vehicles: Array<{ key: string; title: string; sub: string; count: number }>;
+  vehicleText: string;
+  adet: number | string;
+  offeredCount: number | null;
+  effectiveCount: number | null;
+  isPartial: boolean;
+  consultancy: number | null;
+  date: string;
+  approvedDate: string;
+};
+
+function toViewRow(row: Record<string, unknown>, index: number): ViewRow {
+  const id = String(row.id ?? index);
+  const offerNo = String(row.offer_no ?? id);
+  const customerId = String(row.customer_id ?? "");
+  const vehicleId = String(row.vehicle_id ?? "");
+
+  const customer = customerLabel(row.customer, customerId);
+
+  // Teklifin başlık aracı en ucuz gruptur, müşterinin aldığı araç
+  // değil. Onay seçimi varsa gerçekten alınan araçları gösteririz.
+  const approvedVehicleRows = row.approved_vehicle_rows as ApprovedVehicleRow[] | null | undefined;
+  const vehicles = approvedVehicleRows?.length
+    ? approvedVehicleRows.map((entry, i) => ({
+        key: `${entry.vehicle_id}-${i}`,
+        ...vehicleParts(entry.vehicle, entry.vehicle_id),
+        count: entry.count,
+      }))
+    : approvedVehicleRows
+      ? []
+      : [{ key: vehicleId || "v", ...vehicleParts(row.vehicle, vehicleId), count: 1 }];
+  const vehicleText = vehicles.length
+    ? vehicles
+        .map((v) => {
+          const label = v.sub ? `${v.title} ${v.sub}` : v.title;
+          return v.count > 1 ? `${label} × ${v.count}` : label;
+        })
+        .join(" · ")
+    : "-";
+
+  const effectiveCount = getNumber(row, "effective_vehicle_count");
+  const offeredCount = getNumber(row, "vehicle_count");
+  const adet = typeof effectiveCount === "number" ? effectiveCount : (offeredCount ?? "-");
+
+  return {
+    id,
+    offerNo,
+    customer,
+    vehicles,
+    vehicleText,
+    adet,
+    offeredCount,
+    effectiveCount,
+    isPartial: Boolean(row.is_partially_approved),
+    consultancy: getNumber(row, "effective_consultancy_total"),
+    date: formatEffectiveOfferDate(row),
+    approvedDate: formatApprovedDate(row),
+  };
+}
+
+function VehicleCell({ row }: { row: ViewRow }) {
+  if (!row.vehicles.length) return <span className={ui.muted}>-</span>;
+  return (
+    <div className={css.vehList} title={row.vehicleText}>
+      {row.vehicles.map((v) => (
+        <div key={v.key} className={ui.cellStack}>
+          <span className={ui.semibold}>
+            {v.title}
+            {v.count > 1 ? <span className={ui.muted}> × {v.count}</span> : null}
+          </span>
+          {v.sub ? <span className={ui.sub}>{v.sub}</span> : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function QtyCell({ row }: { row: ViewRow }) {
+  return (
+    <>
+      <span className={css.qty}>{row.adet}</span>
+      {row.isPartial ? (
+        <span
+          className={css.qtyOf}
+          title={`Teklifteki ${row.offeredCount} araçtan ${row.effectiveCount} tanesi alındı`}
+        >
+          /{row.offeredCount}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/** Onaylı tekliflerin danışmanlık detayı. year verilirse yalnızca o yılın teklifleri (teklif tarihine göre). */
+export function ApprovedConsultancyReport({ year = null }: { year?: number | null }) {
   const [state, setState] = useState<
     | { status: "loading" }
     | { status: "error"; message: string }
@@ -148,8 +246,6 @@ export function ApprovedConsultancyReport() {
   >({ status: "loading" });
 
   const [search, setSearch] = useState("");
-  const toolbarRef = useRef<HTMLDivElement | null>(null);
-  const [toolbarHeight, setToolbarHeight] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -178,33 +274,12 @@ export function ApprovedConsultancyReport() {
     return () => controller.abort();
   }, []);
 
-  useEffect(() => {
-    if (state.status !== "success") {
-      setToolbarHeight(0);
-      return;
-    }
-
-    const el = toolbarRef.current;
-    if (!el) return;
-
-    const update = () => setToolbarHeight(el.getBoundingClientRect().height);
-    const raf = requestAnimationFrame(() => update());
-
-    if (typeof ResizeObserver === "undefined") return () => cancelAnimationFrame(raf);
-
-    const ro = new ResizeObserver(() => update());
-    ro.observe(el);
-    return () => {
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-    };
-  }, [state.status]);
-
   const filtered = useMemo(() => {
     if (state.status !== "success") return [] as Array<Record<string, unknown>>;
 
     const q = search.trim();
-    const base = state.data;
+    const base =
+      year == null ? state.data : state.data.filter((row) => getEffectiveOfferDate(row)?.getFullYear() === year);
     const effectiveSorted = [...base].sort((a, b) => {
       const da = getEffectiveOfferDate(a)?.getTime() ?? 0;
       const db = getEffectiveOfferDate(b)?.getTime() ?? 0;
@@ -215,196 +290,169 @@ export function ApprovedConsultancyReport() {
     const nq = normalize(q);
 
     return effectiveSorted.filter((row) => {
-      const id = String((row as any).id ?? "");
-      const offerNo = String((row as any).offer_no ?? id);
-      const customerId = String((row as any).customer_id ?? "");
-      const vehicleId = String((row as any).vehicle_id ?? "");
-      const customer = customerLabel((row as any).customer, customerId);
-      const vehicle = vehicleLabel((row as any).vehicle, vehicleId);
+      const r = row as Record<string, unknown>;
+      const id = String(r.id ?? "");
+      const offerNo = String(r.offer_no ?? id);
+      const customerId = String(r.customer_id ?? "");
+      const vehicleId = String(r.vehicle_id ?? "");
+      const customer = customerLabel(r.customer, customerId);
+      // Arama, tabloda görünen araçla eşleşmeli: onay seçimi varsa alınan araçlar.
+      const approvedVehicleRows = r.approved_vehicle_rows as
+        Array<{ vehicle_id: string; vehicle: unknown }> | null | undefined;
+      const vehicle = approvedVehicleRows?.length
+        ? approvedVehicleRows.map((entry) => vehicleLabel(entry.vehicle, entry.vehicle_id)).join(" ")
+        : vehicleLabel(r.vehicle, vehicleId);
       const haystack = normalize([offerNo, customer, vehicle].join(" "));
       return haystack.includes(nq);
     });
-  }, [search, state]);
+  }, [search, state, year]);
 
   const filteredTotal = useMemo(() => {
     if (state.status !== "success") return 0;
-    return filtered.reduce((acc, r) => acc + (getNumber(r, "consultancy_total") ?? 0), 0);
+    // Gerçekleşen tutar: kısmen onaylanan teklifte yalnızca alınan araçların ücreti.
+    return filtered.reduce((acc, r) => acc + (getNumber(r, "effective_consultancy_total") ?? 0), 0);
   }, [filtered, state.status]);
 
-  return (
-    <section style={{ marginTop: 12 }}>
-      <h2 style={{ margin: 0, fontSize: 16 }}>Danışmanlık Geliri (Onaylı Teklifler) — Detay</h2>
+  const rows = useMemo(() => filtered.map((row, i) => toViewRow(row, i)), [filtered]);
+  const isFiltered = Boolean(search.trim()) || year != null;
 
-      {state.status === "loading" ? <p style={{ marginTop: 8 }}>Loading…</p> : null}
-      {state.status === "error" ? <p style={{ marginTop: 8, color: "#b91c1c" }}>{state.message}</p> : null}
+  return (
+    <section className={`${ui.section} ${css.flush}`} aria-labelledby="rep-approved">
+      <div className={css.flushHead}>
+        <div className={css.titleStack}>
+          <h2 id="rep-approved" className={ui.h2}>
+            Onaylı teklifler
+          </h2>
+          <span className={ui.sectionSub}>
+            Danışmanlık geliri, teklif bazında{year != null ? ` · ${year}` : ""} · kısmi onaylarda yalnızca alınan
+            araçlar
+          </span>
+        </div>
+        {state.status === "success" ? (
+          <span className={css.totalLine}>
+            Toplam danışmanlık: <strong>{formatMoneyTry(state.totals.consultancyTotal)}</strong>
+            {isFiltered ? (
+              <>
+                {" "}
+                · filtreli: <strong>{formatMoneyTry(filteredTotal)}</strong>
+              </>
+            ) : null}
+          </span>
+        ) : null}
+      </div>
+
+      {state.status === "loading" ? <p className={`${ui.note} ${css.emptyPad}`}>Yükleniyor…</p> : null}
+      {state.status === "error" ? <p className={`${ui.errorText} ${css.emptyPad}`}>{state.message}</p> : null}
 
       {state.status === "success" ? (
-        <div
-          style={{
-            marginTop: 10,
-            border: "1px solid rgba(0,0,0,0.12)",
-            borderRadius: 12,
-            background: "var(--surface)",
-            overflow: "auto",
-            maxHeight: "72vh",
-          }}
-        >
-          <div
-            ref={toolbarRef}
-            style={{
-              position: "sticky",
-              top: 0,
-              zIndex: 5,
-              background: "#fff",
-              padding: 10,
-              borderBottom: "1px solid rgba(0,0,0,0.08)",
-            }}
-          >
-            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <>
+          <div className={css.flushBar}>
+            <label className={`${ui.search} ${css.searchBox}`}>
+              <svg
+                aria-hidden="true"
+                className={css.searchIcon}
+                width="16"
+                height="16"
+                viewBox="0 0 18 18"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              >
+                <circle cx="8" cy="8" r="5.5" />
+                <path d="M12.5 12.5L16 16" />
+              </svg>
               <input
+                type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Ara: teklif no / müşteri / araç"
+                placeholder="Teklif no, müşteri ya da araç ara"
                 aria-label="Onaylı teklif arama"
-                style={{
-                  width: "min(680px, 100%)",
-                  border: "1px solid rgba(0,0,0,0.15)",
-                  borderRadius: 10,
-                  padding: "9px 11px",
-                  fontSize: 13.5,
-                }}
               />
-              {search.trim() ? (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  style={{
-                    border: "1px solid rgba(0,0,0,0.15)",
-                    background: "white",
-                    borderRadius: 10,
-                    padding: "7px 11px",
-                    cursor: "pointer",
-                    fontSize: 13.5,
-                  }}
-                >
-                  Temizle
-                </button>
-              ) : null}
-
-              <span style={{ color: "rgba(17,24,39,0.7)" }}>
-                {filtered.length} / {state.data.length}
-              </span>
-
-              <span style={{ flex: "1 1 auto" }} />
-
-              <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
-                <span style={{ color: "rgba(17,24,39,0.7)" }}>Toplam Danışmanlık:</span>
-                <strong style={{ fontSize: 14 }}>{formatMoneyTry(state.totals.consultancyTotal)}</strong>
-                {search.trim() ? (
-                  <span style={{ color: "rgba(17,24,39,0.7)" }}>Filtreli: {formatMoneyTry(filteredTotal)}</span>
-                ) : null}
-              </div>
-            </div>
+            </label>
+            {search.trim() ? (
+              <button type="button" className={`${ui.btn} ${ui.btnSecondary}`} onClick={() => setSearch("")}>
+                Temizle
+              </button>
+            ) : null}
+            <span className={css.totalLine}>
+              {filtered.length} / {state.data.length} teklif
+            </span>
           </div>
 
-          <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0, minWidth: 960 }}>
-            <thead>
-              <tr>
-                {[
-                  { key: "offer_no", label: "Teklif No", align: "left" as const },
-                  { key: "customer", label: "Müşteri", align: "left" as const },
-                  { key: "vehicle", label: "Araç", align: "left" as const },
-                  { key: "vehicle_count", label: "Adet", align: "right" as const },
-                  { key: "consultancy_total", label: "Danışmanlık Ücreti", align: "right" as const },
-                  { key: "created_at", label: "Teklif Tarihi", align: "left" as const },
-                ].map((h) => (
-                  <th
-                    key={h.key}
-                    style={{
-                      position: "sticky",
-                      top: toolbarHeight,
-                      zIndex: 4,
-                      background: "#f3f4f6",
-                      boxShadow: "inset 0 -1px 0 rgba(0,0,0,0.08)",
-                      textAlign: h.align,
-                      padding: "10px 12px",
-                      whiteSpace: "nowrap",
-                      fontSize: 12.5,
-                    }}
-                  >
-                    {h.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((row, index) => {
-                const id = String((row as any).id ?? index);
-                const offerNo = String((row as any).offer_no ?? id);
-                const customerId = String((row as any).customer_id ?? "");
-                const vehicleId = String((row as any).vehicle_id ?? "");
+          {rows.length === 0 ? (
+            <div className={css.emptyPad}>
+              <div className={ui.empty}>
+                {state.data.length === 0 ? "Henüz onaylı teklif yok." : "Sonuç bulunamadı."}
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className={`${css.scroll} ${css.scrollTall} ${css.hideOnMobile}`}>
+                <table className={`${ui.tableFluid} ${css.table} ${css.wideTable}`}>
+                  <thead>
+                    <tr>
+                      <th scope="col">Teklif no</th>
+                      <th scope="col">Teklif tarihi</th>
+                      <th scope="col">Onay tarihi</th>
+                      <th scope="col">Müşteri</th>
+                      <th scope="col">Alınan araç</th>
+                      <th scope="col" className={ui.right}>
+                        Adet
+                      </th>
+                      <th scope="col" className={ui.right}>
+                        Danışmanlık
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row) => (
+                      <tr key={row.id}>
+                        <td className={css.nowrap}>
+                          <Link href={`/offers/${row.id}`} className={css.offerLink}>
+                            {row.offerNo}
+                          </Link>
+                        </td>
+                        <td className={`${css.nowrap} ${ui.num} ${ui.text2}`}>{row.date}</td>
+                        <td className={`${css.nowrap} ${ui.num} ${ui.text2}`}>{row.approvedDate}</td>
+                        <td className={css.custCol}>{row.customer}</td>
+                        <td className={css.vehCol}>
+                          <VehicleCell row={row} />
+                        </td>
+                        <td className={`${ui.right} ${ui.num} ${css.nowrap}`}>
+                          <QtyCell row={row} />
+                        </td>
+                        <td className={`${ui.right} ${ui.num} ${css.fee}`}>{formatMoneyTry(row.consultancy)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
-                const customer = customerLabel((row as any).customer, customerId);
-                const vehicle = vehicleLabel((row as any).vehicle, vehicleId);
-                const adet = typeof (row as any).vehicle_count === "number" ? (row as any).vehicle_count : "-";
-                const consultancy = getNumber(row, "consultancy_total");
-                const date = formatEffectiveOfferDate(row);
-
-                return (
-                  <tr key={id} style={{ borderTop: index === 0 ? "none" : "1px solid rgba(0,0,0,0.08)" }}>
-                    <td style={{ padding: "10px 12px", fontSize: 13.5, whiteSpace: "nowrap" }}>
-                      <Link
-                        href={`/offers/${id}`}
-                        style={{ color: "#111827", textDecoration: "underline", textUnderlineOffset: 3 }}
-                      >
-                        {offerNo}
+              <div className={css.cards}>
+                {rows.map((row) => (
+                  <article key={row.id} className={css.card}>
+                    <div className={css.cardTop}>
+                      <Link href={`/offers/${row.id}`} className={css.offerLink}>
+                        {row.offerNo}
                       </Link>
-                    </td>
-                    <td style={{ padding: "10px 12px", fontSize: 13.5, whiteSpace: "nowrap" }}>{customer}</td>
-                    <td style={{ padding: "10px 12px", fontSize: 13.5, minWidth: 420 }} title={vehicle}>
-                      {vehicle}
-                    </td>
-                    <td
-                      style={{
-                        padding: "10px 12px",
-                        fontSize: 13.5,
-                        whiteSpace: "nowrap",
-                        textAlign: "right",
-                        color: "rgba(17,24,39,0.7)",
-                        fontWeight: 700,
-                      }}
-                    >
-                      {adet}
-                    </td>
-                    <td
-                      style={{
-                        padding: "10px 12px",
-                        fontSize: 13.5,
-                        whiteSpace: "nowrap",
-                        textAlign: "right",
-                        fontWeight: 700,
-                      }}
-                    >
-                      {formatMoneyTry(consultancy)}
-                    </td>
-                    <td style={{ padding: "10px 12px", fontSize: 13.5, whiteSpace: "nowrap" }}>{date}</td>
-                  </tr>
-                );
-              })}
-
-              {filtered.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={6}
-                    style={{ padding: 14, color: "rgba(17,24,39,0.7)", fontStyle: "italic" }}
-                  >
-                    Henüz onaylı teklif yok.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
+                      <span className={`${ui.num} ${css.fee}`}>{formatMoneyTry(row.consultancy)}</span>
+                    </div>
+                    <VehicleCell row={row} />
+                    <div className={css.cardMeta}>
+                      <span>{row.customer}</span>
+                      <span>
+                        Adet <QtyCell row={row} />
+                      </span>
+                      <span>Teklif {row.date}</span>
+                      <span>Onay {row.approvedDate}</span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+        </>
       ) : null}
     </section>
   );

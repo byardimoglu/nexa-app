@@ -87,6 +87,7 @@ type CreateBody = {
   dealer_price?: number | string;
   list_price?: number | string | null;
   note?: string | null;
+  model_year?: number | string | null;
 };
 
 export async function GET(req: Request) {
@@ -249,6 +250,8 @@ export async function POST(req: Request) {
   const dealer_id = (body.dealer_id ?? null) ? String(body.dealer_id).trim() : null;
   const note = typeof body.note === "string" ? body.note : null;
 
+    const model_year = toNumber((body as any).model_year);
+
   const insertRes = await supabase
     .from("opportunities")
     .insert({
@@ -260,6 +263,7 @@ export async function POST(req: Request) {
       dealer_price,
       list_price,
       note,
+      model_year,
     })
     .select("*")
     .limit(1)

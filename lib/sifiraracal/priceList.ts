@@ -1,60 +1,21 @@
 import * as cheerio from "cheerio";
+import type { Element } from "domhandler";
 
 import { decodeHtmlEntities } from "./text";
 
-export type PriceListVariant = {
-  packageName: string;
-  engineCc: number | null;
-  transmission: string;
-  fuel: string;
-  priceTry: number;
-};
-
 export type BrandPriceListEntry = {
-  variantUrlPath: string;
-  modelBasePath: string;
-  modelYear: number | null;
+  /** Model name as printed in the "<Model> Fiyat Listesi" heading, e.g. "Jumpy Panelvan". */
+  model: string;
   packageName: string;
-  engineCc: number | null;
+  engineVolume: string | null;
+  enginePower: string | null;
   transmission: string;
   fuel: string;
   priceTry: number;
 };
 
 function cleanText(s: string): string {
-  return decodeHtmlEntities(s).replace(/\s+/g, " ").trim();
-}
-
-function findPriceListRow($: cheerio.CheerioAPI, a: any): cheerio.Cheerio<any> | null {
-  // We want the container that represents a single price row:
-  // <div>
-  //   <div><a ...>Package</a></div>
-  //   <div>1996cc</div>
-  //   <div>Otomatik</div>
-  //   <div>Dizel</div>
-  //   <div>4.065.900 TL</div>
-  // </div>
-  // The DOM varies a bit by page, so climb up until we find a node whose direct children
-  // include a TL/₺ cell and have a reasonable number of direct <div> cells.
-  let cur: cheerio.Cheerio<any> = $(a).parent();
-  for (let i = 0; i < 8; i += 1) {
-    const parent = cur.parent();
-    if (!parent || !parent.length) break;
-
-    const cells = parent
-      .children("div")
-      .toArray()
-      .map((d) => cleanText($(d).text()))
-      .filter(Boolean);
-
-    if (cells.length >= 3 && cells.length <= 12) {
-      const hasPrice = cells.some((c) => /\bTL\b/i.test(c) || /₺/.test(c));
-      if (hasPrice) return parent;
-    }
-
-    cur = parent;
-  }
-  return null;
+  return decodeHtmlEntities(s).replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
 }
 
 function parseTryPrice(text: string): number | null {
@@ -66,44 +27,7 @@ function parseTryPrice(text: string): number | null {
   const digits = t.replace(/[^0-9]/g, "");
   if (!digits) return null;
   const n = Number(digits);
-  if (!Number.isFinite(n)) return null;
-  return Math.trunc(n);
-}
-
-function parseCc(text: string): number | null {
-  const t = cleanText(text);
-  if (!t) return null;
-  const m = t.match(/(\d{3,5})\s*cc\b/i);
-  if (!m) return null;
-  const n = Number(m[1]);
-  if (!Number.isFinite(n)) return null;
-  return Math.trunc(n);
-}
-
-function parseModelBasePathFromVariantUrlPath(variantUrlPath: string): {
-  modelBasePath: string;
-  modelYear: number | null;
-} | null {
-  // Examples:
-  // /citroen-modelleri/jumper-ozellikleri/...  -> /citroen-modelleri/jumper
-  // /citroen-modelleri/2025/c5-aircross-hybrid-ozellikleri/... -> /citroen-modelleri/2025/c5-aircross-hybrid
-  const m = variantUrlPath.match(/^(\/[a-z0-9\-]+-modelleri\/(?:\d{4}\/)?)([^\/]+)-ozellikleri\//i);
-  if (!m) return null;
-  const prefix = m[1] ?? "";
-  const slug = m[2] ?? "";
-  if (!prefix || !slug) return null;
-  const yearMatch = prefix.match(/-modelleri\/(\d{4})\//);
-  const modelYear = yearMatch ? Number(yearMatch[1]) : null;
-  return { modelBasePath: `${prefix}${slug}`.replace(/\/$/, ""), modelYear };
-}
-
-function parseTryFromCompactPrice(text: string): number | null {
-  const t = cleanText(text);
-  if (!t) return null;
-  const digits = t.replace(/[^0-9]/g, "");
-  if (!digits) return null;
-  const n = Number(digits);
-  if (!Number.isFinite(n)) return null;
+  if (!Number.isFinite(n) || n <= 0) return null;
   return Math.trunc(n);
 }
 
@@ -127,9 +51,84 @@ export function normalizeFuelType(text: string): string {
 }
 
 /**
+ * Engine displacement in liters, read out of the package name ("1.5 eTSI" -> "1.5").
+ *
+ * The price list used to publish a dedicated cc column; the current layout replaced
+ * it with power, so the package name is the only place displacement survives. Names
+ * carry other decimals too -- "9.5m3" is a van's cargo volume, not an engine -- so
+ * candidates are taken in order and the first plausible displacement wins. Electric
+ * variants and Mercedes-style names ("AMG 220 4MATIC") legitimately have none.
+ */
+export function extractEngineVolume(packageName: string): string | null {
+  const t = cleanText(packageName);
+
+  for (const m of t.matchAll(/(?:^|[\s(])(\d\.\d)(?![\d.])/g)) {
+    const liters = Number(m[1]);
+    if (liters >= 0.6 && liters <= 8.0) return m[1] ?? null;
+  }
+
+  return null;
+}
+
+export function extractEnginePowerHp(text: string): string | null {
+  const t = cleanText(text);
+  const m = t.match(/\b(\d{2,4})\s*(?:HP|PS|bg)\b/i);
+  if (!m) return null;
+  const n = Number(m[1]);
+  if (!Number.isFinite(n)) return null;
+  return `${Math.trunc(n)} HP`;
+}
+
+/**
+ * Reads the "Güç" cell.
+ *
+ * The cell is a bare number whose unit depends on the drivetrain: kW for electric
+ * cars, horsepower for everything else. Some rows spell "160 kW" out; empty rows
+ * are written as "-" or "0".
+ */
+function parseEnginePower(cell: string, fuel: string): string | null {
+  const t = cleanText(cell);
+  if (!t) return null;
+
+  const kw = t.match(/\b(\d{1,4})\s*kW\b/i);
+  if (kw) return `${Number(kw[1])} kW`;
+
+  const m = t.match(/^(\d{1,4})$/);
+  if (!m) return null;
+  const n = Number(m[1]);
+  if (!Number.isFinite(n) || n <= 0) return null;
+
+  return fuel === "Elektrik" ? `${n} kW` : `${n} HP`;
+}
+
+/**
+ * Brand name as the price list page prints it ("DS Automobiles", "Mercedes").
+ *
+ * The first <h1> on the page holds nothing but the brand; later <h1>s belong to the SEO
+ * copy at the bottom. Used so an imported vehicle lands under the same brand spelling
+ * the rest of the table already uses.
+ */
+export function parseBrandNameFromPriceListPage(html: string): string | null {
+  if (!html) return null;
+
+  const $ = cheerio.load(html);
+  const name = cleanText($("h1").first().text());
+  if (!name || name.length > 40) return null;
+  return name;
+}
+
+/**
  * Parses brand price list pages like https://www.sifiraracal.com/citroen-fiyat-listesi
- * which contain repeated patterns:
- *   <a href="/citroen-modelleri/jumper-ozellikleri/...">Package</a> 2184cc Manuel Dizel 1.836.000 TL
+ *
+ * The page prints one block per model: an "<Model> Fiyat Listesi" heading followed by a
+ * table whose header row labels the columns (Versiyon / Güç / Vites / Yakıt / Liste Fiyatı
+ * / Kampanya Fiyatı) and whose rows are <span> cells in the same order.
+ *
+ * Columns are located by their header label rather than by position, so an added or
+ * reordered column doesn't silently shift the price into the wrong field.
+ *
+ * NOTE: the layout carries no model year and no link to the variant page. Callers match
+ * on brand/model/package alone and apply a price to every model year of that package.
  */
 export function parseBrandPriceListPage(html: string): BrandPriceListEntry[] {
   if (!html) return [];
@@ -137,136 +136,80 @@ export function parseBrandPriceListPage(html: string): BrandPriceListEntry[] {
   const $ = cheerio.load(html);
   const results: BrandPriceListEntry[] = [];
 
-  // NOTE: Use double-quotes inside the CSS attribute selector. Some selector engines
-  // can be picky about quote types.
-  $("a[href*=\"-ozellikleri/\"]").each((_, a) => {
-    const hrefRaw = $(a).attr("href") ?? "";
-    let variantUrlPath = cleanText(hrefRaw);
-    if (!variantUrlPath) return;
-    if (!variantUrlPath.startsWith("/")) variantUrlPath = `/${variantUrlPath}`;
+  const isVersionLabel = (el: Element) => /^Versiyon$/i.test(cleanText($(el).text()));
 
-    const row = findPriceListRow($, a);
-    if (!row) return;
+  $("h5").each((_, h5) => {
+    const heading = cleanText($(h5).text());
+    const headingMatch = heading.match(/^(.*?)\s*Fiyat\s*Listesi$/i);
+    if (!headingMatch) return;
 
-    // Package name: the first cell only (don't mix cc/fuel/trans/price into it).
-    const firstCellText = cleanText(row.children("div").first().text());
-    const packageName = firstCellText || cleanText($(a).text());
-    if (!packageName) return;
+    const model = (headingMatch[1] ?? "").trim();
+    if (!model) return;
 
-    // Typical structure is a row with multiple <div> siblings, but some rows (e.g. BEV)
-    // may omit the cc cell.
-    const cells = row
-      .children("div")
+    // Climb to the nearest ancestor that also holds this model's table. Stopping at the
+    // first match matters: a higher ancestor would cover every model on the page.
+    let block: cheerio.Cheerio<Element> | null = null;
+    let cur: cheerio.Cheerio<Element> = $(h5);
+    for (let i = 0; i < 6; i += 1) {
+      const parent = cur.parent();
+      if (!parent.length) break;
+      if (parent.find("span").toArray().some(isVersionLabel)) {
+        block = parent;
+        break;
+      }
+      cur = parent;
+    }
+    if (!block) return;
+
+    const headerRow = block
+      .find("div")
+      .filter((_i, d) => $(d).children("span").toArray().some(isVersionLabel))
+      .first();
+    if (!headerRow.length) return;
+
+    const labels = headerRow
+      .children("span")
       .toArray()
-      .map((d) => cleanText($(d).text()))
-      .filter(Boolean);
+      .map((s) => cleanText($(s).text()));
 
-    const textAll = cleanText(row.text());
+    const findCol = (re: RegExp) => labels.findIndex((l) => re.test(l));
+    const iPackage = findCol(/^Versiyon$/i);
+    const iPower = findCol(/^Güç$/i);
+    const iTransmission = findCol(/^Vites$/i);
+    const iFuel = findCol(/^Yakıt$/i);
+    // "Kampanya Fiyatı" must not win here; anchor on the list price.
+    const iPrice = findCol(/^Liste\s*Fiyat/i);
+    if (iPackage < 0 || iPrice < 0) return;
 
-    const priceCell = cells.find((c) => /\bTL\b/i.test(c) || /₺/.test(c)) ?? "";
-    const priceTry = parseTryPrice(priceCell) ?? parseTryPrice(textAll) ?? parseTryFromCompactPrice(priceCell);
-    if (priceTry === null) return;
+    headerRow.nextAll("div").each((_i, row) => {
+      const cells = $(row)
+        .children("span")
+        .toArray()
+        .map((s) => cleanText($(s).text()));
+      if (!cells.length) return;
 
-    const engineCc = (() => {
-      for (const c of cells) {
-        const cc = parseCc(c);
-        if (cc !== null) return cc;
-      }
-      return null;
-    })();
+      const packageName = cells[iPackage] ?? "";
+      if (!packageName) return;
 
-    // Prefer dedicated cells for transmission/fuel so package suffixes don't override.
-    const transmission = (() => {
-      for (const c of cells) {
-        const t = normalizeTransmission(c);
-        if (t) return t;
-      }
-      return normalizeTransmission(`${cells.join(" ")} ${textAll}`);
-    })();
+      const priceTry = parseTryPrice(cells[iPrice] ?? "");
+      if (priceTry === null) return;
 
-    const fuel = (() => {
-      for (const c of cells) {
-        const f = normalizeFuelType(c);
-        if (f) return f;
-      }
-      return normalizeFuelType(`${cells.join(" ")} ${textAll}`);
-    })();
+      const fuel = normalizeFuelType(iFuel >= 0 ? cells[iFuel] ?? "" : "");
+      const transmission = normalizeTransmission(iTransmission >= 0 ? cells[iTransmission] ?? "" : "");
 
-    const base = parseModelBasePathFromVariantUrlPath(variantUrlPath);
-    if (!base) return;
-
-    results.push({
-      variantUrlPath,
-      modelBasePath: base.modelBasePath,
-      modelYear: base.modelYear,
-      packageName,
-      engineCc,
-      transmission,
-      fuel,
-      priceTry,
+      results.push({
+        model,
+        packageName,
+        engineVolume: extractEngineVolume(packageName),
+        enginePower:
+          (iPower >= 0 ? parseEnginePower(cells[iPower] ?? "", fuel) : null) ??
+          extractEnginePowerHp(packageName),
+        transmission,
+        fuel,
+        priceTry,
+      });
     });
   });
 
   return results;
-}
-
-/**
- * Parses model pages like https://www.sifiraracal.com/citroen-modelleri/jumpy-panelvan
- * that contain a "Fiyat Listesi" table with rows like:
- *  - Package | 2184cc | Manuel | Dizel | 1.836.000 TL
- */
-export function parseModelPriceListPage(html: string): PriceListVariant[] {
-  if (!html) return [];
-
-  const $ = cheerio.load(html);
-  const variants: PriceListVariant[] = [];
-
-  $("table tr").each((_, tr) => {
-    const tds = $(tr).find("td");
-    if (tds.length < 3) return;
-
-    const cells = tds
-      .toArray()
-      .map((td) => cleanText($(td).text()))
-      .filter(Boolean);
-
-    if (cells.length < 3) return;
-
-    const priceTry = parseTryPrice(cells[cells.length - 1] ?? "");
-    if (priceTry === null) return;
-
-    const packageName = cells[0] ?? "";
-    if (!packageName) return;
-
-    // Best-effort positional parse. Normalize to consistent buckets.
-    const engineCc = parseCc(cells[1] ?? "");
-    const transmission = normalizeTransmission(cells.join(" "));
-    const fuel = normalizeFuelType(cells.join(" "));
-
-    variants.push({
-      packageName,
-      engineCc,
-      transmission,
-      fuel,
-      priceTry,
-    });
-  });
-
-  return variants;
-}
-
-export function ccToEngineVolume(engineCc: number | null): string | null {
-  if (typeof engineCc !== "number" || !Number.isFinite(engineCc) || engineCc <= 0) return null;
-  const liters = engineCc / 1000;
-  // 1499cc -> 1.5, 2184cc -> 2.2
-  return liters.toFixed(1);
-}
-
-export function extractEnginePowerHp(text: string): string | null {
-  const t = cleanText(text);
-  const m = t.match(/\b(\d{2,3})\s*HP\b/i);
-  if (!m) return null;
-  const n = Number(m[1]);
-  if (!Number.isFinite(n)) return null;
-  return `${Math.trunc(n)} HP`;
 }

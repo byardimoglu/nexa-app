@@ -1,8 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
-type CustomerType = "individual" | "corporate";
+import CustomerFields from "@/app/_components/CustomerFields";
+import ui from "@/app/_components/panelUi.module.css";
+import {
+  EMPTY_CUSTOMER_FORM as EMPTY_FORM,
+  customerFormMissing,
+  customerFormPayload,
+  digitsOnly,
+  formatTRPhone,
+  inferCustomerType,
+  prefillCustomerForm,
+  toTitleTR,
+  toUpperTR,
+  type CustomerForm,
+  type CustomerType,
+} from "@/lib/customers/form";
+
+import styles from "./customers.module.css";
 
 type CustomerRow = {
   id: string;
@@ -36,159 +52,38 @@ type UpdateCustomerApi =
   | { ok: true; data: CustomerRow }
   | { ok: false; error: string };
 
-const TURKEY_CITIES = [
-  "Adana",
-  "Adıyaman",
-  "Afyonkarahisar",
-  "Ağrı",
-  "Amasya",
-  "Ankara",
-  "Antalya",
-  "Artvin",
-  "Aydın",
-  "Balıkesir",
-  "Bilecik",
-  "Bingöl",
-  "Bitlis",
-  "Bolu",
-  "Burdur",
-  "Bursa",
-  "Çanakkale",
-  "Çankırı",
-  "Çorum",
-  "Denizli",
-  "Diyarbakır",
-  "Edirne",
-  "Elazığ",
-  "Erzincan",
-  "Erzurum",
-  "Eskişehir",
-  "Gaziantep",
-  "Giresun",
-  "Gümüşhane",
-  "Hakkâri",
-  "Hatay",
-  "Isparta",
-  "Mersin",
-  "İstanbul",
-  "İzmir",
-  "Kars",
-  "Kastamonu",
-  "Kayseri",
-  "Kırklareli",
-  "Kırşehir",
-  "Kocaeli",
-  "Konya",
-  "Kütahya",
-  "Malatya",
-  "Manisa",
-  "Kahramanmaraş",
-  "Mardin",
-  "Muğla",
-  "Muş",
-  "Nevşehir",
-  "Niğde",
-  "Ordu",
-  "Rize",
-  "Sakarya",
-  "Samsun",
-  "Siirt",
-  "Sinop",
-  "Sivas",
-  "Tekirdağ",
-  "Tokat",
-  "Trabzon",
-  "Tunceli",
-  "Şanlıurfa",
-  "Uşak",
-  "Van",
-  "Yozgat",
-  "Zonguldak",
-  "Aksaray",
-  "Bayburt",
-  "Karaman",
-  "Kırıkkale",
-  "Batman",
-  "Şırnak",
-  "Bartın",
-  "Ardahan",
-  "Iğdır",
-  "Yalova",
-  "Karabük",
-  "Kilis",
-  "Osmaniye",
-  "Düzce",
-] as const;
+type TypeFilter = "all" | CustomerType | "missing";
 
-function digitsOnly(value: string): string {
-  return value.replace(/\D+/g, "");
-}
-
-function toUpperTR(value: string): string {
-  return value.toLocaleUpperCase("tr-TR");
-}
-
-function toTitleTR(value: string): string {
-  const trimmed = value.trim().replace(/\s+/g, " ");
-  if (!trimmed) return "";
-
-  const lower = trimmed.toLocaleLowerCase("tr-TR");
-  const words = lower.split(" ");
-
-  return words
-    .map((word) =>
-      word
-        .split("-")
-        .map((part) => {
-          if (!part) return part;
-          return part.slice(0, 1).toLocaleUpperCase("tr-TR") + part.slice(1);
-        })
-        .join("-")
-    )
-    .join(" ");
-}
-
-function formatTRPhone(value: string): string {
-  const digits = digitsOnly(value);
-  if (!digits) return "";
-
-  let d = digits;
-
-  // Accept +90 or 90XXXXXXXXXX and normalize to 0XXXXXXXXXX
-  if (d.startsWith("90") && d.length >= 12) {
-    d = `0${d.slice(2)}`;
-  }
-
-  // If user entered 10 digits without leading 0, add 0 once length is sufficient.
-  if (!d.startsWith("0") && d.length >= 10) {
-    d = `0${d}`;
-  }
-
-  d = d.slice(0, 11);
-
-  // If still not in 0XXXXXXXXXX form (partial), keep raw digits.
-  if (!d.startsWith("0")) return d;
-
-  const groups = [1, 3, 3, 2, 2];
-  const out: string[] = [];
-  let idx = 0;
-  for (const g of groups) {
-    if (idx >= d.length) break;
-    out.push(d.slice(idx, idx + g));
-    idx += g;
-  }
-  return out.join(" ");
-}
+/** Boş alanlar ekranda tek tip görünsün. */
+const EMPTY = "—";
 
 function formatDate(value: string | null): string {
-  if (!value) return "-";
+  if (!value) return EMPTY;
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "-";
+  if (Number.isNaN(d.getTime())) return EMPTY;
   return d.toLocaleDateString("tr-TR");
 }
 
+/**
+ * Yalnızca gösterim için: veritabanında metin olarak kalmış "null" / "NULL" / "-" değerleri boş sayar.
+ * Kayıtlı veri değişmez; düzenleme formu ham değeri gösterir.
+ */
+function clean(value: string | null | undefined): string {
+  const s = (value ?? "").trim();
+  if (!s || s === "-" || /^(null|undefined)$/i.test(s)) return "";
+  return s;
+}
+
+function display(value: string | null | undefined): string {
+  return clean(value) || EMPTY;
+}
+
 function typeLabel(value: CustomerType): string {
-  return value === "corporate" ? "Ticari" : "Bireysel";
+  return value === "corporate" ? "Kurumsal" : "Bireysel";
+}
+
+function personName(c: CustomerRow): string {
+  return [clean(c.first_name), clean(c.last_name)].filter(Boolean).join(" ");
 }
 
 function customerDisplayName(c: CustomerRow): string {
@@ -203,17 +98,22 @@ function customerDisplayName(c: CustomerRow): string {
   return person || "-";
 }
 
-function truncateWords(text: string, maxWords: number): string {
-  const raw = text.trim();
-  if (!raw) return "-";
-
-  const words = raw.split(/\s+/).filter(Boolean);
-  if (words.length <= maxWords) return raw;
-  return `${words.slice(0, maxWords).join(" ")}…`;
+/** Listede ve kartta başlık: kurumsalda unvan, bireyselde ad soyad. */
+function primaryName(c: CustomerRow): string {
+  if (c.type === "corporate") return clean(c.company_name) || personName(c) || EMPTY;
+  return personName(c) || EMPTY;
 }
 
 function identifierLabel(c: CustomerRow): string {
   return c.type === "corporate" ? c.tax_number ?? "-" : c.tckn ?? "-";
+}
+
+/** Listede kimlik numarası maskeli; tamamı müşteri kartında. */
+function maskedIdentifier(c: CustomerRow): string {
+  const raw = digitsOnly(clean(c.type === "corporate" ? c.tax_number : c.tckn));
+  if (!raw) return EMPTY;
+  const tail = raw.slice(-2);
+  return c.type === "corporate" ? `VKN ••• ••• ••${tail}` : `TCKN ••• •••• ••${tail}`;
 }
 
 function parseAddressParts(full: string | null): {
@@ -239,8 +139,72 @@ function parseAddressParts(full: string | null): {
   return { address: raw, district: "-", city: "-" };
 }
 
+/** Kayıtta boş kalan zorunlu alanlar (formdaki kurallarla aynı). Yalnızca gösterim ve filtre için. */
+function missingInfo(c: CustomerRow): string[] {
+  const missing: string[] = [];
+  const parts = parseAddressParts(c.address);
+
+  if (!clean(c.phone)) missing.push("Telefon");
+  if (!clean(c.email)) missing.push("E-posta");
+  if (!clean(parts.address)) missing.push("Adres");
+  if (!clean(parts.district)) missing.push("İlçe");
+  if (!clean(parts.city)) missing.push("İl");
+
+  if (!clean(c.first_name)) missing.push(c.type === "corporate" ? "Yetkili ad" : "Ad");
+  if (!clean(c.last_name)) missing.push(c.type === "corporate" ? "Yetkili soyad" : "Soyad");
+
+  if (c.type === "individual") {
+    if (digitsOnly(clean(c.tckn)).length !== 11) missing.push("TCKN");
+  } else {
+    if (!clean(c.company_name)) missing.push("Firma unvanı");
+    if (!clean(c.tax_office)) missing.push("Vergi dairesi");
+    if (digitsOnly(clean(c.tax_number)).length < 10) missing.push("Vergi numarası");
+  }
+
+  return missing;
+}
+
+function TypeBadge({ type }: { type: CustomerType }) {
+  return (
+    <span className={`${styles.type} ${type === "corporate" ? styles.typeCorporate : styles.typeIndividual}`}>
+      {typeLabel(type)}
+    </span>
+  );
+}
+
+function SearchIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 18 18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      className={styles.muted}
+    >
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M12.5 12.5L16 16" />
+    </svg>
+  );
+}
+
+function KvRow({ label, value, wrap }: { label: string; value: string; wrap?: boolean }) {
+  const isEmpty = value === EMPTY;
+  return (
+    <div className={ui.outRow}>
+      <span>{label}</span>
+      <span className={`${wrap ? styles.value : ""} ${isEmpty ? styles.empty : ""}`}>{value}</span>
+    </div>
+  );
+}
+
 export default function Page() {
   const initialCreateHandledRef = useRef(false);
+  const cardCloseRef = useRef<HTMLButtonElement | null>(null);
+  const createCloseRef = useRef<HTMLButtonElement | null>(null);
 
   const [listState, setListState] = useState<
     | { status: "loading" }
@@ -257,19 +221,7 @@ export default function Page() {
   >({ status: "idle" });
 
   const [editOpen, setEditOpen] = useState(false);
-  const [editForm, setEditForm] = useState({
-    first_name: "",
-    last_name: "",
-    company_name: "",
-    tckn: "",
-    tax_office: "",
-    tax_number: "",
-    phone: "",
-    email: "",
-    address: "",
-    district: "",
-    city: "",
-  });
+  const [editForm, setEditForm] = useState<CustomerForm>(EMPTY_FORM);
   const [editState, setEditState] = useState<
     | { status: "idle" }
     | { status: "saving" }
@@ -280,22 +232,9 @@ export default function Page() {
   const [createOpen, setCreateOpen] = useState(false);
   const [createType, setCreateType] = useState<CustomerType>("individual");
   const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
 
-  const listToolbarRef = useRef<HTMLDivElement | null>(null);
-  const [listToolbarHeight, setListToolbarHeight] = useState(0);
-  const [form, setForm] = useState({
-    first_name: "",
-    last_name: "",
-    company_name: "",
-    tckn: "",
-    tax_office: "",
-    tax_number: "",
-    phone: "",
-    email: "",
-    address: "",
-    district: "",
-    city: "",
-  });
+  const [form, setForm] = useState<CustomerForm>(EMPTY_FORM);
 
   const [createState, setCreateState] = useState<
     | { status: "idle" }
@@ -316,49 +255,13 @@ export default function Page() {
     initialCreateHandledRef.current = true;
 
     const q = (sp.get("q") ?? "").trim();
-    const typeParam = (sp.get("type") ?? "").trim() as CustomerType | "";
-
-    const qDigits = digitsOnly(q);
-    const tokens = q
-      .split(/\s+/g)
-      .map((t) => t.trim())
-      .filter(Boolean);
-
-    let inferredType: CustomerType = "individual";
-    if (typeParam === "individual" || typeParam === "corporate") {
-      inferredType = typeParam;
-    } else if (qDigits.length === 11) {
-      inferredType = "individual";
-    } else if (qDigits.length >= 10) {
-      inferredType = "corporate";
-    } else if (tokens.length >= 2) {
-      inferredType = "individual";
-    } else {
-      inferredType = "corporate";
-    }
+    const typeParam = (sp.get("type") ?? "").trim();
+    const inferredType: CustomerType =
+      typeParam === "individual" || typeParam === "corporate" ? typeParam : inferCustomerType(q);
 
     setCreateType(inferredType);
     setCreateOpen(true);
-
-    setForm((prev) => {
-      if (!q) return prev;
-      if (inferredType === "individual") {
-        const first_name = tokens[0] ?? "";
-        const last_name = tokens.slice(1).join(" ");
-        return {
-          ...prev,
-          first_name: first_name ? toUpperTR(first_name) : prev.first_name,
-          last_name: last_name ? toUpperTR(last_name) : prev.last_name,
-          tckn: qDigits.length === 11 ? qDigits : prev.tckn,
-        };
-      }
-
-      return {
-        ...prev,
-        company_name: qDigits ? prev.company_name : (q ? toUpperTR(q) : prev.company_name),
-        tax_number: qDigits.length >= 10 ? qDigits : prev.tax_number,
-      };
-    });
+    setForm((prev) => prefillCustomerForm(prev, q, inferredType));
   }, []);
 
   const refreshList = useCallback(async () => {
@@ -441,6 +344,15 @@ export default function Page() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  // Pencere açılınca odak "Kapat" düğmesine gelsin (klavye ve ekran okuyucu için).
+  useEffect(() => {
+    if (selectedCustomerId) cardCloseRef.current?.focus();
+  }, [selectedCustomerId]);
+
+  useEffect(() => {
+    if (createOpen) createCloseRef.current?.focus();
+  }, [createOpen]);
+
   const filteredCustomers = useMemo(() => {
     if (listState.status !== "success") return [];
 
@@ -476,89 +388,46 @@ export default function Page() {
     });
   }, [listState, search]);
 
-  useEffect(() => {
-    if (listState.status !== "success") {
-      setListToolbarHeight(0);
-      return;
+  // Tip çipleri yalnızca yüklenmiş listeyi süzer; sayılar aramaya uyar.
+  const missingById = useMemo(() => {
+    const map = new Map<string, string[]>();
+    if (listState.status === "success") {
+      for (const c of listState.data) map.set(c.id, missingInfo(c));
     }
+    return map;
+  }, [listState]);
 
-    const el = listToolbarRef.current;
-    if (!el) return;
-
-    const update = () => setListToolbarHeight(el.getBoundingClientRect().height);
-    const raf = requestAnimationFrame(() => update());
-
-    if (typeof ResizeObserver === "undefined") {
-      return () => cancelAnimationFrame(raf);
+  const typeCounts = useMemo(() => {
+    let corporate = 0;
+    let individual = 0;
+    let missing = 0;
+    for (const c of filteredCustomers) {
+      if (c.type === "corporate") corporate += 1;
+      else individual += 1;
+      if (missingById.get(c.id)?.length) missing += 1;
     }
+    return { all: filteredCustomers.length, corporate, individual, missing };
+  }, [filteredCustomers, missingById]);
 
-    const ro = new ResizeObserver(() => update());
-    ro.observe(el);
-    return () => {
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-    };
-  }, [listState.status]);
+  const visibleCustomers = useMemo(() => {
+    if (typeFilter === "all") return filteredCustomers;
+    if (typeFilter === "missing") return filteredCustomers.filter((c) => missingById.get(c.id)?.length);
+    return filteredCustomers.filter((c) => c.type === typeFilter);
+  }, [filteredCustomers, typeFilter, missingById]);
 
-  const missingFields = useMemo(() => {
-    const missing: string[] = [];
+  const selectedListRow = useMemo(() => {
+    if (!selectedCustomerId || listState.status !== "success") return null;
+    return listState.data.find((c) => c.id === selectedCustomerId) ?? null;
+  }, [listState, selectedCustomerId]);
 
-    if (!form.phone.trim()) missing.push("Telefon");
-    if (!form.email.trim()) missing.push("E-posta");
-    if (!form.address.trim()) missing.push("Adres");
-    if (!form.district.trim()) missing.push("İlçe");
-    if (!form.city.trim()) missing.push("İl");
-
-    if (!form.first_name.trim()) missing.push(createType === "corporate" ? "Yetkili Ad" : "Ad");
-    if (!form.last_name.trim()) missing.push(createType === "corporate" ? "Yetkili Soyad" : "Soyad");
-
-    if (createType === "individual") {
-      if (digitsOnly(form.tckn).length !== 11) missing.push("TCKN (11 hane)");
-    } else {
-      if (!form.company_name.trim()) missing.push("Firma Ünvanı");
-      if (!form.tax_office.trim()) missing.push("Vergi Dairesi");
-      if (digitsOnly(form.tax_number).length < 10) missing.push("Vergi Numarası (en az 10 hane)");
-    }
-
-    return missing;
-  }, [form, createType]);
+  const missingFields = useMemo(() => customerFormMissing(form, createType), [form, createType]);
 
   const canSubmit = missingFields.length === 0;
 
   async function onCreateSubmit() {
     setCreateState({ status: "saving" });
     try {
-      const normalized = {
-        ...form,
-        first_name: toUpperTR(form.first_name),
-        last_name: toUpperTR(form.last_name),
-        company_name: toUpperTR(form.company_name),
-        tax_office: toUpperTR(form.tax_office),
-        phone: formatTRPhone(form.phone),
-        address: toUpperTR(form.address),
-        district: toTitleTR(form.district),
-      };
-
-      const combinedAddress = [
-        normalized.address.trim(),
-        normalized.district.trim(),
-        normalized.city.trim(),
-      ]
-        .filter(Boolean)
-        .join("\n");
-
-      const payload = {
-        type: createType,
-        first_name: normalized.first_name.trim(),
-        last_name: normalized.last_name.trim(),
-        company_name: createType === "corporate" ? normalized.company_name.trim() : undefined,
-        tckn: createType === "individual" ? digitsOnly(normalized.tckn) : undefined,
-        tax_office: createType === "corporate" ? normalized.tax_office.trim() : undefined,
-        tax_number: createType === "corporate" ? digitsOnly(normalized.tax_number) : undefined,
-        phone: normalized.phone.trim(),
-        email: normalized.email.trim(),
-        address: combinedAddress,
-      };
+      const payload = { type: createType, ...customerFormPayload(form, createType) };
 
       const res = await fetch("/api/customers", {
         method: "POST",
@@ -572,19 +441,7 @@ export default function Page() {
 
       setCreateState({ status: "saved" });
       setCreateOpen(false);
-      setForm({
-        first_name: "",
-        last_name: "",
-        company_name: "",
-        tckn: "",
-        tax_office: "",
-        tax_number: "",
-        phone: "",
-        email: "",
-        address: "",
-        district: "",
-        city: "",
-      });
+      setForm(EMPTY_FORM);
       await refreshList();
     } catch (error) {
       setCreateState({
@@ -614,31 +471,10 @@ export default function Page() {
     }
   }
 
-  const editMissingFields = useMemo(() => {
-    const missing: string[] = [];
-    if (detailState.status !== "success") return missing;
-
-    if (!editForm.phone.trim()) missing.push("Telefon");
-    if (!editForm.email.trim()) missing.push("E-posta");
-    if (!editForm.address.trim()) missing.push("Adres");
-    if (!editForm.district.trim()) missing.push("İlçe");
-    if (!editForm.city.trim()) missing.push("İl");
-
-    const type = detailState.data.type;
-    if (!editForm.first_name.trim()) missing.push(type === "corporate" ? "Yetkili Ad" : "Ad");
-    if (!editForm.last_name.trim()) missing.push(type === "corporate" ? "Yetkili Soyad" : "Soyad");
-
-    if (type === "individual") {
-      if (digitsOnly(editForm.tckn).length !== 11) missing.push("TCKN (11 hane)");
-    } else {
-      if (!editForm.company_name.trim()) missing.push("Firma Ünvanı");
-      if (!editForm.tax_office.trim()) missing.push("Vergi Dairesi");
-      if (digitsOnly(editForm.tax_number).length < 10)
-        missing.push("Vergi Numarası (en az 10 hane)");
-    }
-
-    return missing;
-  }, [editForm, detailState]);
+  const editMissingFields = useMemo(
+    () => (detailState.status === "success" ? customerFormMissing(editForm, detailState.data.type) : []),
+    [editForm, detailState],
+  );
 
   const canUpdate = detailState.status === "success" && editMissingFields.length === 0;
 
@@ -647,33 +483,7 @@ export default function Page() {
 
     setEditState({ status: "saving" });
     try {
-      const normalized = {
-        ...editForm,
-        first_name: toUpperTR(editForm.first_name),
-        last_name: toUpperTR(editForm.last_name),
-        company_name: toUpperTR(editForm.company_name),
-        tax_office: toUpperTR(editForm.tax_office),
-        phone: formatTRPhone(editForm.phone),
-        address: toUpperTR(editForm.address),
-        district: toTitleTR(editForm.district),
-      };
-
-      const combinedAddress = [normalized.address.trim(), normalized.district.trim(), normalized.city.trim()]
-        .filter(Boolean)
-        .join("\n");
-
-      const type = detailState.data.type;
-      const payload = {
-        first_name: normalized.first_name.trim(),
-        last_name: normalized.last_name.trim(),
-        company_name: type === "corporate" ? normalized.company_name.trim() : undefined,
-        tckn: type === "individual" ? digitsOnly(normalized.tckn) : undefined,
-        tax_office: type === "corporate" ? normalized.tax_office.trim() : undefined,
-        tax_number: type === "corporate" ? digitsOnly(normalized.tax_number) : undefined,
-        phone: normalized.phone.trim(),
-        email: normalized.email.trim(),
-        address: combinedAddress,
-      };
+      const payload = customerFormPayload(editForm, detailState.data.type);
 
       const res = await fetch(`/api/customers/${detailState.data.id}`, {
         method: "PUT",
@@ -697,1045 +507,469 @@ export default function Page() {
     }
   }
 
+  function openCustomer(id: string) {
+    setSelectedCustomerId(id);
+  }
+
+  function onRowKey(e: ReactKeyboardEvent, id: string) {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openCustomer(id);
+    }
+  }
+
+  const listData = listState.status === "success" ? listState.data : null;
+  const anyFilter = Boolean(search.trim()) || typeFilter !== "all";
+
+  const chips: Array<[TypeFilter, string, number]> = [
+    ["all", "Tümü", typeCounts.all],
+    ["corporate", "Kurumsal", typeCounts.corporate],
+    ["individual", "Bireysel", typeCounts.individual],
+  ];
+
+  // Kartın başlığı: ayrıntı gelene kadar listedeki satır kullanılır.
+  const cardRow = detailState.status === "success" ? detailState.data : selectedListRow;
+  const cardParts = cardRow ? parseAddressParts(cardRow.address) : null;
+  const cardMissing = detailState.status === "success" ? missingInfo(detailState.data) : [];
+
   return (
-    <main style={{ padding: 16, fontSize: 14, lineHeight: 1.35 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <h1 style={{ margin: 0, fontSize: 20, letterSpacing: "-0.01em" }}>Müşteriler</h1>
-        <button
-          type="button"
-          onClick={() => {
-            setCreateState({ status: "idle" });
-            setCreateOpen(true);
-          }}
-          style={{
-            border: "1px solid rgba(0,0,0,0.15)",
-            background: "white",
-            borderRadius: 10,
-            padding: "7px 11px",
-            cursor: "pointer",
-          }}
-        >
-          + Müşteri Ekle
-        </button>
+    <main className={`${ui.page} ${styles.root}`}>
+      <div className={ui.head}>
+        <div className={ui.titleBox}>
+          <h1 className={ui.h1}>Müşteriler</h1>
+          <span className={ui.meta}>
+            Bireysel ve kurumsal müşteri kayıtları
+            {listData ? ` · ${listData.length.toLocaleString("tr-TR")} müşteri` : ""}
+          </span>
+        </div>
+        <div className={ui.actions}>
+          <button
+            className={`${ui.btn} ${ui.btnPrimary}`}
+            type="button"
+            onClick={() => {
+              setCreateState({ status: "idle" });
+              setCreateOpen(true);
+            }}
+          >
+            Müşteri ekle
+          </button>
+        </div>
       </div>
 
-      {listState.status === "loading" && <p style={{ marginTop: 12 }}>Loading…</p>}
-      {listState.status === "error" && (
-        <p style={{ marginTop: 12, color: "#b91c1c" }}>{listState.message}</p>
-      )}
-      {listState.status === "success" && (
-        <div
-          style={{
-            marginTop: 12,
-            border: "1px solid rgba(0,0,0,0.12)",
-            borderRadius: 12,
-            background: "var(--surface)",
-            overflow: "auto",
-            maxHeight: "72vh",
-          }}
-        >
-          <div
-            ref={listToolbarRef}
-            style={{
-              position: "sticky",
-              top: 0,
-              zIndex: 5,
-              background: "#fff",
-              padding: 10,
-              borderBottom: "1px solid rgba(0,0,0,0.08)",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                gap: 10,
-                alignItems: "center",
-                flexWrap: "wrap",
-              }}
+      <div className={styles.toolbar}>
+        <div className={ui.chips} role="group" aria-label="Müşteri tipi">
+          {chips.map(([key, label, count]) => (
+            <button
+              key={key}
+              type="button"
+              className={ui.chip}
+              aria-pressed={typeFilter === key}
+              onClick={() => setTypeFilter(key)}
             >
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Ara: müşteri adı/ünvan, isim soyisim, TCKN / Vergi No"
-                aria-label="Müşteri arama"
-                style={{
-                  width: "min(680px, 100%)",
-                  border: "1px solid rgba(0,0,0,0.15)",
-                  borderRadius: 10,
-                  padding: "9px 11px",
-                  fontSize: 13.5,
-                }}
-              />
-              {search.trim() ? (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  style={{
-                    border: "1px solid rgba(0,0,0,0.15)",
-                    background: "white",
-                    borderRadius: 10,
-                    padding: "7px 11px",
-                    cursor: "pointer",
-                    fontSize: 13.5,
-                  }}
-                >
-                  Temizle
-                </button>
-              ) : null}
-              <span style={{ color: "rgba(17,24,39,0.7)" }}>
-                {filteredCustomers.length} / {listState.data.length}
-              </span>
-            </div>
-          </div>
-
-          <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0, minWidth: 980 }}>
-            <thead>
-              <tr>
-                <th
-                  style={{
-                    position: "sticky",
-                    top: listToolbarHeight,
-                    zIndex: 4,
-                    background: "#f3f4f6",
-                    boxShadow: "inset 0 -1px 0 rgba(0,0,0,0.08)",
-                    textAlign: "left",
-                    padding: "10px 12px",
-                    whiteSpace: "nowrap",
-                    fontSize: 12.5,
-                  }}
-                >
-                  Tip
-                </th>
-                <th
-                  style={{
-                    position: "sticky",
-                    top: listToolbarHeight,
-                    zIndex: 4,
-                    background: "#f3f4f6",
-                    boxShadow: "inset 0 -1px 0 rgba(0,0,0,0.08)",
-                    textAlign: "left",
-                    padding: "10px 12px",
-                    whiteSpace: "nowrap",
-                    fontSize: 12.5,
-                    width: 260,
-                  }}
-                >
-                  Müşteri
-                </th>
-                <th
-                  style={{
-                    position: "sticky",
-                    top: listToolbarHeight,
-                    zIndex: 4,
-                    background: "#f3f4f6",
-                    boxShadow: "inset 0 -1px 0 rgba(0,0,0,0.08)",
-                    textAlign: "left",
-                    padding: "10px 12px",
-                    whiteSpace: "nowrap",
-                    fontSize: 12.5,
-                  }}
-                >
-                  TCKN / Vergi No
-                </th>
-                <th
-                  style={{
-                    position: "sticky",
-                    top: listToolbarHeight,
-                    zIndex: 4,
-                    background: "#f3f4f6",
-                    boxShadow: "inset 0 -1px 0 rgba(0,0,0,0.08)",
-                    textAlign: "left",
-                    padding: "10px 12px",
-                    whiteSpace: "nowrap",
-                    fontSize: 12.5,
-                  }}
-                >
-                  Telefon
-                </th>
-                <th
-                  style={{
-                    position: "sticky",
-                    top: listToolbarHeight,
-                    zIndex: 4,
-                    background: "#f3f4f6",
-                    boxShadow: "inset 0 -1px 0 rgba(0,0,0,0.08)",
-                    textAlign: "left",
-                    padding: "10px 12px",
-                    whiteSpace: "nowrap",
-                    fontSize: 12.5,
-                  }}
-                >
-                  E-posta
-                </th>
-                <th
-                  style={{
-                    position: "sticky",
-                    top: listToolbarHeight,
-                    zIndex: 4,
-                    background: "#f3f4f6",
-                    boxShadow: "inset 0 -1px 0 rgba(0,0,0,0.08)",
-                    textAlign: "left",
-                    padding: "10px 12px",
-                    whiteSpace: "nowrap",
-                    fontSize: 12.5,
-                  }}
-                >
-                  Tarih
-                </th>
-                <th
-                  style={{
-                    position: "sticky",
-                    top: listToolbarHeight,
-                    zIndex: 4,
-                    background: "#f3f4f6",
-                    boxShadow: "inset 0 -1px 0 rgba(0,0,0,0.08)",
-                    textAlign: "left",
-                    padding: "10px 12px",
-                    whiteSpace: "nowrap",
-                    fontSize: 12.5,
-                  }}
-                >
-                  İşlem
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredCustomers.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    style={{ padding: 14, color: "rgba(17,24,39,0.7)", fontStyle: "italic" }}
-                  >
-                    Sonuç bulunamadı.
-                  </td>
-                </tr>
-              ) : (
-                filteredCustomers.map((c, index) => (
-                  <tr
-                    key={c.id}
-                    style={{
-                      borderTop: index === 0 ? "none" : "1px solid rgba(0,0,0,0.08)",
-                      cursor: "pointer",
-                    }}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => setSelectedCustomerId(c.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setSelectedCustomerId(c.id);
-                      }
-                    }}
-                  >
-                    <td style={{ padding: "10px 12px", whiteSpace: "nowrap", fontSize: 13.5 }}>
-                      {typeLabel(c.type)}
-                    </td>
-                    <td style={{ padding: "10px 12px", whiteSpace: "nowrap", fontSize: 13.5 }}>
-                      <span
-                        title={customerDisplayName(c)}
-                        style={{
-                          fontWeight: 600,
-                          display: "inline-block",
-                          maxWidth: "100%",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          verticalAlign: "bottom",
-                        }}
-                      >
-                        {truncateWords(customerDisplayName(c), 3)}
-                      </span>
-                    </td>
-                    <td style={{ padding: "10px 12px", whiteSpace: "nowrap", fontSize: 13.5 }}>
-                      {identifierLabel(c)}
-                    </td>
-                    <td style={{ padding: "10px 12px", whiteSpace: "nowrap", fontSize: 13.5 }}>
-                      {c.phone ? formatTRPhone(c.phone) : "-"}
-                    </td>
-                    <td style={{ padding: "10px 12px", whiteSpace: "nowrap", fontSize: 13.5 }}>
-                      {c.email ?? "-"}
-                    </td>
-                    <td style={{ padding: "10px 12px", whiteSpace: "nowrap", fontSize: 13.5 }}>
-                      {formatDate(c.created_at)}
-                    </td>
-                    <td style={{ padding: "10px 12px", whiteSpace: "nowrap", fontSize: 13.5 }}>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          void onDeleteCustomer(c.id);
-                        }}
-                        style={{
-                          border: "1px solid rgba(185, 28, 28, 0.35)",
-                          background: "rgba(185, 28, 28, 0.08)",
-                          color: "#b91c1c",
-                          borderRadius: 10,
-                          padding: "5px 9px",
-                          cursor: "pointer",
-                          fontSize: 13.5,
-                        }}
-                      >
-                        Sil
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+              {label}
+              {listData ? ` (${count.toLocaleString("tr-TR")})` : ""}
+            </button>
+          ))}
+          {listData && (typeCounts.missing > 0 || typeFilter === "missing") ? (
+            <button
+              type="button"
+              className={`${ui.chip} ${styles.chipWarn}`}
+              aria-pressed={typeFilter === "missing"}
+              onClick={() => setTypeFilter(typeFilter === "missing" ? "all" : "missing")}
+              title="Telefon, e-posta, adres veya kimlik bilgisi boş olan kayıtlar"
+            >
+              Eksik bilgili ({typeCounts.missing.toLocaleString("tr-TR")})
+            </button>
+          ) : null}
         </div>
-      )}
-
-      {selectedCustomerId ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setSelectedCustomerId(null)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.45)",
-            display: "grid",
-            placeItems: "center",
-            padding: 16,
-            zIndex: 50,
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: "min(720px, 100%)",
-              maxHeight: "min(90vh, 860px)",
-              overflow: "auto",
-              background: "white",
-              borderRadius: 14,
-              border: "1px solid rgba(0,0,0,0.12)",
-              boxShadow: "0 20px 60px rgba(0,0,0,0.35)",
-              padding: 14,
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-                marginBottom: 10,
+        <label className={`${ui.search} ${styles.searchBox}`}>
+          <SearchIcon />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Ad, unvan, TCKN, vergi no, telefon ara"
+            aria-label="Müşteri arama"
+          />
+        </label>
+        <div className={styles.count}>
+          <span>
+            {listState.status === "loading"
+              ? "Müşteriler yükleniyor…"
+              : listData
+                ? `${visibleCustomers.length.toLocaleString("tr-TR")} müşteri${
+                    anyFilter ? ` (toplam ${listData.length.toLocaleString("tr-TR")})` : ""
+                  }`
+                : ""}
+          </span>
+          {anyFilter ? (
+            <button
+              type="button"
+              className={ui.linkBtn}
+              onClick={() => {
+                setSearch("");
+                setTypeFilter("all");
               }}
             >
-              <strong>Müşteri Kartı</strong>
-              <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (detailState.status === "success") {
-                      setEditState({ status: "idle" });
-                      setEditOpen((v) => !v);
-                    }
-                  }}
-                  style={{
-                    border: "1px solid rgba(0,0,0,0.15)",
-                    background: "white",
-                    borderRadius: 10,
-                    padding: "6px 10px",
-                    cursor: "pointer",
-                  }}
-                >
-                  {editOpen ? "Vazgeç" : "Düzenle"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (detailState.status === "success") {
-                      void onDeleteCustomer(detailState.data.id);
-                    }
-                  }}
-                  style={{
-                    border: "1px solid rgba(185, 28, 28, 0.35)",
-                    background: "rgba(185, 28, 28, 0.08)",
-                    color: "#b91c1c",
-                    borderRadius: 10,
-                    padding: "6px 10px",
-                    cursor: "pointer",
-                  }}
-                >
-                  Sil
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedCustomerId(null)}
-                  style={{
-                    border: "1px solid rgba(0,0,0,0.15)",
-                    background: "white",
-                    borderRadius: 10,
-                    padding: "6px 10px",
-                    cursor: "pointer",
-                  }}
-                >
-                  Kapat
-                </button>
-              </div>
-            </div>
+              Filtreleri temizle
+            </button>
+          ) : null}
+        </div>
+      </div>
 
-            {detailState.status === "loading" && <p>Loading…</p>}
-            {detailState.status === "error" && (
-              <p style={{ color: "#b91c1c" }}>{detailState.message}</p>
-            )}
-            {detailState.status === "success" && (
-              <div
-                style={{
-                  border: "1px solid rgba(0,0,0,0.10)",
-                  borderRadius: 12,
-                  padding: 12,
-                  display: "grid",
-                  gap: 10,
-                }}
-              >
-                <div style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}>
-                  <div style={{ color: "rgba(17,24,39,0.7)" }}>Tip</div>
-                  <div style={{ fontWeight: 700 }}>{typeLabel(detailState.data.type)}</div>
-                </div>
-
-                {!editOpen ? (
-                  <>
-                    <div style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}>
-                      <div style={{ color: "rgba(17,24,39,0.7)" }}>Müşteri</div>
-                      <div style={{ fontWeight: 700 }}>
-                        {customerDisplayName(detailState.data)}
-                      </div>
-                    </div>
-
-                    {detailState.data.type === "corporate" ? (
-                      <>
-                        <div
-                          style={{
-                            display: "grid",
-                            gridTemplateColumns: "160px 1fr",
-                            gap: 10,
-                          }}
-                        >
-                          <div style={{ color: "rgba(17,24,39,0.7)" }}>Vergi Dairesi</div>
-                          <div>{detailState.data.tax_office ?? "-"}</div>
-                        </div>
-                        <div
-                          style={{
-                            display: "grid",
-                            gridTemplateColumns: "160px 1fr",
-                            gap: 10,
-                          }}
-                        >
-                          <div style={{ color: "rgba(17,24,39,0.7)" }}>Vergi No</div>
-                          <div>{detailState.data.tax_number ?? "-"}</div>
-                        </div>
-                      </>
-                    ) : (
-                      <div
-                        style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}
-                      >
-                        <div style={{ color: "rgba(17,24,39,0.7)" }}>TCKN</div>
-                        <div>{detailState.data.tckn ?? "-"}</div>
-                      </div>
-                    )}
-
-                    <div style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}>
-                      <div style={{ color: "rgba(17,24,39,0.7)" }}>Telefon</div>
-                      <div>
-                        {detailState.data.phone ? formatTRPhone(detailState.data.phone) : "-"}
-                      </div>
-                    </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}>
-                      <div style={{ color: "rgba(17,24,39,0.7)" }}>E-posta</div>
-                      <div>{detailState.data.email ?? "-"}</div>
-                    </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}>
-                      <div style={{ color: "rgba(17,24,39,0.7)" }}>Adres</div>
-                      <div style={{ whiteSpace: "pre-wrap" }}>
-                        {parseAddressParts(detailState.data.address).address}
-                      </div>
-                    </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}>
-                      <div style={{ color: "rgba(17,24,39,0.7)" }}>İlçe</div>
-                      <div>{parseAddressParts(detailState.data.address).district}</div>
-                    </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}>
-                      <div style={{ color: "rgba(17,24,39,0.7)" }}>İl</div>
-                      <div>{parseAddressParts(detailState.data.address).city}</div>
-                    </div>
-                  </>
-                ) : (
-                  <div style={{ display: "grid", gap: 12 }}>
-                    {detailState.data.type === "corporate" ? (
-                      <div style={{ display: "grid", gap: 12 }}>
-                        <div
-                          style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}
-                        >
-                          <div style={{ color: "rgba(17,24,39,0.7)" }}>Firma Ünvanı</div>
-                          <input
-                            value={editForm.company_name}
-                            onChange={(e) =>
-                              setEditForm((p) => ({ ...p, company_name: toUpperTR(e.target.value) }))
-                            }
-                            style={{
-                              border: "1px solid rgba(0,0,0,0.15)",
-                              borderRadius: 10,
-                              padding: "8px 10px",
-                            }}
-                          />
-                        </div>
-                        <div
-                          style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}
-                        >
-                          <div style={{ color: "rgba(17,24,39,0.7)" }}>Yetkili Ad</div>
-                          <input
-                            value={editForm.first_name}
-                            onChange={(e) =>
-                              setEditForm((p) => ({ ...p, first_name: toUpperTR(e.target.value) }))
-                            }
-                            style={{
-                              border: "1px solid rgba(0,0,0,0.15)",
-                              borderRadius: 10,
-                              padding: "8px 10px",
-                            }}
-                          />
-                        </div>
-                        <div
-                          style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}
-                        >
-                          <div style={{ color: "rgba(17,24,39,0.7)" }}>Yetkili Soyad</div>
-                          <input
-                            value={editForm.last_name}
-                            onChange={(e) =>
-                              setEditForm((p) => ({ ...p, last_name: toUpperTR(e.target.value) }))
-                            }
-                            style={{
-                              border: "1px solid rgba(0,0,0,0.15)",
-                              borderRadius: 10,
-                              padding: "8px 10px",
-                            }}
-                          />
-                        </div>
-                        <div
-                          style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}
-                        >
-                          <div style={{ color: "rgba(17,24,39,0.7)" }}>Vergi Dairesi</div>
-                          <input
-                            value={editForm.tax_office}
-                            onChange={(e) =>
-                              setEditForm((p) => ({ ...p, tax_office: toUpperTR(e.target.value) }))
-                            }
-                            style={{
-                              border: "1px solid rgba(0,0,0,0.15)",
-                              borderRadius: 10,
-                              padding: "8px 10px",
-                            }}
-                          />
-                        </div>
-                        <div
-                          style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}
-                        >
-                          <div style={{ color: "rgba(17,24,39,0.7)" }}>Vergi Numarası</div>
-                          <input
-                            inputMode="numeric"
-                            value={editForm.tax_number}
-                            onChange={(e) =>
-                              setEditForm((p) => ({ ...p, tax_number: e.target.value }))
-                            }
-                            style={{
-                              border: "1px solid rgba(0,0,0,0.15)",
-                              borderRadius: 10,
-                              padding: "8px 10px",
-                            }}
-                          />
-                        </div>
-                      </div>
-                    ) : (
-                      <div style={{ display: "grid", gap: 12 }}>
-                        <div
-                          style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}
-                        >
-                          <div style={{ color: "rgba(17,24,39,0.7)" }}>Ad</div>
-                          <input
-                            value={editForm.first_name}
-                            onChange={(e) =>
-                              setEditForm((p) => ({ ...p, first_name: toUpperTR(e.target.value) }))
-                            }
-                            style={{
-                              border: "1px solid rgba(0,0,0,0.15)",
-                              borderRadius: 10,
-                              padding: "8px 10px",
-                            }}
-                          />
-                        </div>
-                        <div
-                          style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}
-                        >
-                          <div style={{ color: "rgba(17,24,39,0.7)" }}>Soyad</div>
-                          <input
-                            value={editForm.last_name}
-                            onChange={(e) =>
-                              setEditForm((p) => ({ ...p, last_name: toUpperTR(e.target.value) }))
-                            }
-                            style={{
-                              border: "1px solid rgba(0,0,0,0.15)",
-                              borderRadius: 10,
-                              padding: "8px 10px",
-                            }}
-                          />
-                        </div>
-                        <div
-                          style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}
-                        >
-                          <div style={{ color: "rgba(17,24,39,0.7)" }}>TCKN (11 hane)</div>
-                          <input
-                            inputMode="numeric"
-                            value={editForm.tckn}
-                            onChange={(e) => setEditForm((p) => ({ ...p, tckn: e.target.value }))}
-                            style={{
-                              border: "1px solid rgba(0,0,0,0.15)",
-                              borderRadius: 10,
-                              padding: "8px 10px",
-                            }}
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    <div style={{ display: "grid", gap: 12 }}>
-                      <div
-                        style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}
-                      >
-                        <div style={{ color: "rgba(17,24,39,0.7)" }}>Telefon</div>
-                        <input
-                          inputMode="numeric"
-                          value={editForm.phone}
-                          onChange={(e) =>
-                            setEditForm((p) => ({ ...p, phone: formatTRPhone(e.target.value) }))
-                          }
-                          style={{
-                            border: "1px solid rgba(0,0,0,0.15)",
-                            borderRadius: 10,
-                            padding: "8px 10px",
-                          }}
-                        />
-                      </div>
-                      <div
-                        style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}
-                      >
-                        <div style={{ color: "rgba(17,24,39,0.7)" }}>E-posta</div>
-                        <input
-                          value={editForm.email}
-                          onChange={(e) => setEditForm((p) => ({ ...p, email: e.target.value }))}
-                          style={{
-                            border: "1px solid rgba(0,0,0,0.15)",
-                            borderRadius: 10,
-                            padding: "8px 10px",
-                          }}
-                        />
-                      </div>
-                      <div
-                        style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}
-                      >
-                        <div style={{ color: "rgba(17,24,39,0.7)" }}>Adres</div>
-                        <textarea
-                          value={editForm.address}
-                          onChange={(e) =>
-                            setEditForm((p) => ({ ...p, address: toUpperTR(e.target.value) }))
-                          }
-                          rows={3}
-                          style={{
-                            border: "1px solid rgba(0,0,0,0.15)",
-                            borderRadius: 10,
-                            padding: "8px 10px",
-                            resize: "vertical",
-                          }}
-                        />
-                      </div>
-                      <div
-                        style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}
-                      >
-                        <div style={{ color: "rgba(17,24,39,0.7)" }}>İlçe</div>
-                        <input
-                          value={editForm.district}
-                          onChange={(e) =>
-                            setEditForm((p) => ({ ...p, district: toTitleTR(e.target.value) }))
-                          }
-                          style={{
-                            border: "1px solid rgba(0,0,0,0.15)",
-                            borderRadius: 10,
-                            padding: "8px 10px",
-                          }}
-                        />
-                      </div>
-                      <div
-                        style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 10 }}
-                      >
-                        <div style={{ color: "rgba(17,24,39,0.7)" }}>İl</div>
-                        <select
-                          value={editForm.city}
-                          onChange={(e) =>
-                            setEditForm((p) => ({ ...p, city: e.target.value }))
-                          }
-                          style={{
-                            border: "1px solid rgba(0,0,0,0.15)",
-                            borderRadius: 10,
-                            padding: "8px 10px",
-                            background: "white",
-                          }}
-                        >
-                          <option value="">Seçiniz…</option>
-                          {TURKEY_CITIES.map((c) => (
-                            <option key={c} value={c}>
-                              {c}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                      <button
-                        type="button"
-                        onClick={() => void onUpdateCustomer()}
-                        disabled={!canUpdate || editState.status === "saving"}
-                        style={{
-                          background: "#111827",
-                          color: "white",
-                          borderRadius: 12,
-                          padding: "10px 14px",
-                          opacity: !canUpdate || editState.status === "saving" ? 0.65 : 1,
-                          cursor:
-                            !canUpdate || editState.status === "saving"
-                              ? "not-allowed"
-                              : "pointer",
-                        }}
-                      >
-                        {editState.status === "saving" ? "Güncelleniyor…" : "Güncelle"}
-                      </button>
-                      {!canUpdate && editState.status !== "saving" ? (
-                        <span style={{ color: "rgba(17,24,39,0.7)" }}>
-                          Eksik: {editMissingFields.join(", ")}
-                        </span>
-                      ) : null}
-                      {editState.status === "error" ? (
-                        <span style={{ color: "#b91c1c" }}>{editState.message}</span>
-                      ) : null}
-                      {editState.status === "saved" ? (
-                        <span style={{ color: "#047857" }}>Güncellendi.</span>
-                      ) : null}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+      {listState.status === "error" ? (
+        <div className={ui.warnBox} role="alert">
+          <strong>Müşteriler yüklenemedi.</strong> {listState.message}
         </div>
       ) : null}
 
-      {createOpen ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setCreateOpen(false)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.45)",
-            display: "grid",
-            placeItems: "center",
-            padding: 16,
-            zIndex: 50,
-          }}
-        >
-          <div
+      {listData ? (
+        <>
+          <div className={ui.tableWrap}>
+            <table className={`${ui.table} ${styles.table}`}>
+              <thead>
+                <tr>
+                  <th scope="col" className={styles.colType}>Tip</th>
+                  <th scope="col" className={styles.colName}>Müşteri</th>
+                  <th scope="col" className={styles.colCity}>Şehir</th>
+                  <th scope="col" className={styles.colId}>Vergi no / TCKN</th>
+                  <th scope="col" className={styles.colContact}>İletişim</th>
+                  <th scope="col" className={styles.colDate}>Kayıt tarihi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleCustomers.map((c) => {
+                  const person = c.type === "corporate" ? personName(c) : "";
+                  const city = clean(parseAddressParts(c.address).city);
+                  const phone = clean(c.phone);
+                  const email = clean(c.email);
+                  return (
+                    <tr
+                      key={c.id}
+                      className={`${ui.row} ${selectedCustomerId === c.id ? styles.selected : ""}`}
+                      tabIndex={0}
+                      onClick={() => openCustomer(c.id)}
+                      onKeyDown={(e) => onRowKey(e, c.id)}
+                      aria-label={`${primaryName(c)}: müşteri kartını aç`}
+                    >
+                      <td>
+                        <TypeBadge type={c.type} />
+                      </td>
+                      <td>
+                        <div className={ui.cellStack}>
+                          <span className={ui.strong}>{primaryName(c)}</span>
+                          {person ? <span className={styles.sub}>Yetkili: {person}</span> : null}
+                        </div>
+                      </td>
+                      <td className={city ? "" : styles.muted}>{city || EMPTY}</td>
+                      <td className={styles.idText}>{maskedIdentifier(c)}</td>
+                      <td>
+                        <div className={styles.contact}>
+                          <span className={phone ? styles.phone : styles.muted}>
+                            {phone ? formatTRPhone(phone) : EMPTY}
+                          </span>
+                          {email ? (
+                            <span className={styles.email} title={email}>
+                              {email}
+                            </span>
+                          ) : (
+                            <span className={styles.missingTag}>E-posta eksik</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className={`${ui.num} ${ui.text2}`}>{formatDate(c.created_at)}</td>
+                    </tr>
+                  );
+                })}
+                {!visibleCustomers.length ? (
+                  <tr>
+                    <td colSpan={6} className={ui.muted}>
+                      {listData.length ? "Bu filtrelerle müşteri bulunamadı." : "Henüz müşteri kaydı yok."}
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+
+          <div className={ui.cardList}>
+            {visibleCustomers.map((c) => {
+              const person = c.type === "corporate" ? personName(c) : "";
+              const city = clean(parseAddressParts(c.address).city);
+              const phone = clean(c.phone);
+              const email = clean(c.email);
+              return (
+                <div
+                  key={c.id}
+                  className={`${ui.vCard} ${styles.mCard}`}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => openCustomer(c.id)}
+                  onKeyDown={(e) => onRowKey(e, c.id)}
+                  aria-label={`${primaryName(c)}: müşteri kartını aç`}
+                >
+                  <div className={styles.mTop}>
+                    <TypeBadge type={c.type} />
+                    <span className={`${ui.sub} ${ui.num}`}>{formatDate(c.created_at)}</span>
+                  </div>
+                  <div className={ui.cellStack}>
+                    <span className={styles.mName}>{primaryName(c)}</span>
+                    {person ? <span className={styles.sub}>Yetkili: {person}</span> : null}
+                  </div>
+                  <div className={styles.mMeta}>
+                    <span>{city || EMPTY}</span>
+                    <span>{maskedIdentifier(c)}</span>
+                    <span>{phone ? formatTRPhone(phone) : "Telefon yok"}</span>
+                  </div>
+                  {email ? (
+                    <span className={styles.email}>{email}</span>
+                  ) : (
+                    <div className={styles.mTags}>
+                      <span className={styles.missingTag}>E-posta eksik</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {!visibleCustomers.length ? (
+              <p className={ui.empty}>
+                {listData.length ? "Bu filtrelerle müşteri bulunamadı." : "Henüz müşteri kaydı yok."}
+              </p>
+            ) : null}
+          </div>
+
+          <p className={ui.note}>
+            Listede TCKN ve vergi numarasının yalnızca son iki hanesi görünür; tamamı müşteri kartında. Satıra dokununca
+            müşteri kartı açılır; düzenleme ve silme oradan yapılır.
+          </p>
+        </>
+      ) : null}
+
+      {selectedCustomerId ? (
+        <div className={ui.backdrop} onClick={() => setSelectedCustomerId(null)}>
+          <section
+            className={ui.sheet}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="customer-card-title"
             onClick={(e) => e.stopPropagation()}
-            style={{
-              width: "min(760px, 100%)",
-              maxHeight: "min(90vh, 860px)",
-              overflow: "auto",
-              background: "white",
-              borderRadius: 14,
-              border: "1px solid rgba(0,0,0,0.12)",
-              boxShadow: "0 20px 60px rgba(0,0,0,0.35)",
-              padding: 14,
-            }}
           >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-                marginBottom: 10,
-              }}
-            >
-              <strong>Yeni Müşteri</strong>
+            <span className={ui.grabber} aria-hidden="true" />
+            <div className={ui.sheetHead}>
+              <div className={ui.titleBox}>
+                <span className={styles.eyebrow}>Müşteri kartı</span>
+                <h2 id="customer-card-title" className={styles.cardName}>
+                  {cardRow ? primaryName(cardRow) : "Müşteri"}
+                </h2>
+                {cardRow ? (
+                  <span className={styles.cardSub}>
+                    {[typeLabel(cardRow.type), clean(cardParts?.city), `Kayıt ${formatDate(cardRow.created_at)}`]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                ) : null}
+              </div>
               <button
+                ref={cardCloseRef}
                 type="button"
-                onClick={() => setCreateOpen(false)}
-                style={{
-                  border: "1px solid rgba(0,0,0,0.15)",
-                  background: "white",
-                  borderRadius: 10,
-                  padding: "6px 10px",
-                  cursor: "pointer",
-                }}
+                className={ui.closeBtn}
+                onClick={() => setSelectedCustomerId(null)}
               >
                 Kapat
               </button>
             </div>
 
-            <div style={{ display: "grid", gap: 12 }}>
-              <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 10 }}>
-                <div style={{ color: "rgba(17,24,39,0.7)" }}>Müşteri Tipi</div>
-                <select
-                  value={createType}
-                  onChange={(e) => setCreateType(e.target.value as CustomerType)}
-                  style={{
-                    border: "1px solid rgba(0,0,0,0.15)",
-                    borderRadius: 10,
-                    padding: "8px 10px",
-                    background: "white",
-                  }}
-                >
-                  <option value="individual">Bireysel</option>
-                  <option value="corporate">Ticari (Şirket)</option>
-                </select>
-              </div>
+            <div className={styles.cardActions}>
+              <button
+                className={`${ui.btn} ${ui.btnSecondary}`}
+                type="button"
+                disabled={detailState.status !== "success"}
+                aria-expanded={editOpen}
+                onClick={() => {
+                  if (detailState.status === "success") {
+                    setEditState({ status: "idle" });
+                    setEditOpen((v) => !v);
+                  }
+                }}
+              >
+                {editOpen ? "Vazgeç" : "Düzenle"}
+              </button>
+              <button
+                className={`${ui.btn} ${ui.btnSecondary} ${ui.btnDanger}`}
+                type="button"
+                disabled={detailState.status !== "success"}
+                onClick={() => {
+                  if (detailState.status === "success") {
+                    void onDeleteCustomer(detailState.data.id);
+                  }
+                }}
+              >
+                Sil
+              </button>
+            </div>
 
-              {createType === "corporate" ? (
-                <div style={{ display: "grid", gap: 12 }}>
-                  <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 10 }}>
-                    <div style={{ color: "rgba(17,24,39,0.7)" }}>Firma Ünvanı</div>
-                    <input
-                      value={form.company_name}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, company_name: toUpperTR(e.target.value) }))
-                        }
-                      style={{
-                        border: "1px solid rgba(0,0,0,0.15)",
-                        borderRadius: 10,
-                        padding: "8px 10px",
-                      }}
-                    />
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 10 }}>
-                    <div style={{ color: "rgba(17,24,39,0.7)" }}>Yetkili Ad</div>
-                    <input
-                      value={form.first_name}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, first_name: toUpperTR(e.target.value) }))
-                      }
-                      style={{
-                        border: "1px solid rgba(0,0,0,0.15)",
-                        borderRadius: 10,
-                        padding: "8px 10px",
-                      }}
-                    />
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 10 }}>
-                    <div style={{ color: "rgba(17,24,39,0.7)" }}>Yetkili Soyad</div>
-                    <input
-                      value={form.last_name}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, last_name: toUpperTR(e.target.value) }))
-                      }
-                      style={{
-                        border: "1px solid rgba(0,0,0,0.15)",
-                        borderRadius: 10,
-                        padding: "8px 10px",
-                      }}
-                    />
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 10 }}>
-                    <div style={{ color: "rgba(17,24,39,0.7)" }}>Vergi Dairesi</div>
-                    <input
-                      value={form.tax_office}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, tax_office: toUpperTR(e.target.value) }))
-                      }
-                      style={{
-                        border: "1px solid rgba(0,0,0,0.15)",
-                        borderRadius: 10,
-                        padding: "8px 10px",
-                      }}
-                    />
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 10 }}>
-                    <div style={{ color: "rgba(17,24,39,0.7)" }}>Vergi Numarası</div>
-                    <input
-                      inputMode="numeric"
-                      value={form.tax_number}
-                      onChange={(e) => setForm((p) => ({ ...p, tax_number: e.target.value }))}
-                      style={{
-                        border: "1px solid rgba(0,0,0,0.15)",
-                        borderRadius: 10,
-                        padding: "8px 10px",
-                      }}
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div style={{ display: "grid", gap: 12 }}>
-                  <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 10 }}>
-                    <div style={{ color: "rgba(17,24,39,0.7)" }}>Ad</div>
-                    <input
-                      value={form.first_name}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, first_name: toUpperTR(e.target.value) }))
-                      }
-                      style={{
-                        border: "1px solid rgba(0,0,0,0.15)",
-                        borderRadius: 10,
-                        padding: "8px 10px",
-                      }}
-                    />
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 10 }}>
-                    <div style={{ color: "rgba(17,24,39,0.7)" }}>Soyad</div>
-                    <input
-                      value={form.last_name}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, last_name: toUpperTR(e.target.value) }))
-                      }
-                      style={{
-                        border: "1px solid rgba(0,0,0,0.15)",
-                        borderRadius: 10,
-                        padding: "8px 10px",
-                      }}
-                    />
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 10 }}>
-                    <div style={{ color: "rgba(17,24,39,0.7)" }}>TCKN (11 hane)</div>
-                    <input
-                      inputMode="numeric"
-                      value={form.tckn}
-                      onChange={(e) => setForm((p) => ({ ...p, tckn: e.target.value }))}
-                      style={{
-                        border: "1px solid rgba(0,0,0,0.15)",
-                        borderRadius: 10,
-                        padding: "8px 10px",
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
+            {detailState.status === "loading" ? <p className={ui.note}>Müşteri bilgileri yükleniyor…</p> : null}
+            {detailState.status === "error" ? (
+              <p className={ui.errorText} role="alert">
+                {detailState.message}
+              </p>
+            ) : null}
 
-              <div style={{ display: "grid", gap: 12 }}>
-                <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 10 }}>
-                  <div style={{ color: "rgba(17,24,39,0.7)" }}>Telefon</div>
-                  <input
-                    inputMode="numeric"
-                    value={form.phone}
-                    onChange={(e) =>
-                      setForm((p) => ({ ...p, phone: formatTRPhone(e.target.value) }))
-                    }
-                    style={{
-                      border: "1px solid rgba(0,0,0,0.15)",
-                      borderRadius: 10,
-                      padding: "8px 10px",
-                    }}
-                  />
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 10 }}>
-                  <div style={{ color: "rgba(17,24,39,0.7)" }}>E-posta</div>
-                  <input
-                    value={form.email}
-                    onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
-                    style={{
-                      border: "1px solid rgba(0,0,0,0.15)",
-                      borderRadius: 10,
-                      padding: "8px 10px",
-                    }}
-                  />
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 10 }}>
-                  <div style={{ color: "rgba(17,24,39,0.7)" }}>Adres</div>
-                  <textarea
-                    value={form.address}
-                    onChange={(e) =>
-                      setForm((p) => ({ ...p, address: toUpperTR(e.target.value) }))
-                    }
-                    rows={3}
-                    style={{
-                      border: "1px solid rgba(0,0,0,0.15)",
-                      borderRadius: 10,
-                      padding: "8px 10px",
-                      resize: "vertical",
-                    }}
-                  />
-                </div>
+            {detailState.status === "success" && !editOpen ? (
+              (() => {
+                const c = detailState.data;
+                const parts = parseAddressParts(c.address);
+                const phone = clean(c.phone);
+                return (
+                  <>
+                    <div className={styles.cols}>
+                      <div className={styles.col}>
+                        <h3 className={ui.h3}>Kimlik</h3>
+                        <div className={ui.outList}>
+                          <KvRow label="Tip" value={typeLabel(c.type)} />
+                          {c.type === "corporate" ? (
+                            <>
+                              <KvRow label="Unvan" value={display(c.company_name)} wrap />
+                              <KvRow label="Yetkili" value={personName(c) || EMPTY} wrap />
+                              <KvRow label="Vergi dairesi" value={display(c.tax_office)} wrap />
+                              <KvRow label="Vergi no" value={display(c.tax_number)} />
+                            </>
+                          ) : (
+                            <>
+                              <KvRow label="Ad soyad" value={personName(c) || EMPTY} wrap />
+                              <KvRow label="TCKN" value={display(c.tckn)} />
+                            </>
+                          )}
+                          <KvRow label="Kayıt tarihi" value={formatDate(c.created_at)} />
+                        </div>
+                      </div>
+                      <div className={styles.col}>
+                        <h3 className={ui.h3}>İletişim ve adres</h3>
+                        <div className={ui.outList}>
+                          <KvRow label="Telefon" value={phone ? formatTRPhone(phone) : EMPTY} />
+                          <KvRow label="E-posta" value={display(c.email)} wrap />
+                          <KvRow label="Adres" value={display(parts.address)} wrap />
+                          <KvRow label="İlçe" value={display(parts.district)} />
+                          <KvRow label="İl" value={display(parts.city)} />
+                        </div>
+                      </div>
+                    </div>
+                    {cardMissing.length ? (
+                      <div className={ui.warnBox}>
+                        <strong>Eksik bilgi:</strong> {cardMissing.join(", ")}. Düzenle ile tamamlayabilirsiniz.
+                      </div>
+                    ) : null}
+                    {editState.status === "saved" ? <span className={styles.okText}>Güncellendi.</span> : null}
+                  </>
+                );
+              })()
+            ) : null}
 
-                <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 10 }}>
-                  <div style={{ color: "rgba(17,24,39,0.7)" }}>İlçe</div>
-                  <input
-                    value={form.district}
-                    onChange={(e) =>
-                      setForm((p) => ({ ...p, district: toTitleTR(e.target.value) }))
-                    }
-                    style={{
-                      border: "1px solid rgba(0,0,0,0.15)",
-                      borderRadius: 10,
-                      padding: "8px 10px",
-                    }}
-                  />
-                </div>
-
-                <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 10 }}>
-                  <div style={{ color: "rgba(17,24,39,0.7)" }}>İl</div>
-                  <select
-                    value={form.city}
-                    onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))}
-                    style={{
-                      border: "1px solid rgba(0,0,0,0.15)",
-                      borderRadius: 10,
-                      padding: "8px 10px",
-                      background: "white",
-                    }}
+            {detailState.status === "success" && editOpen ? (
+              <>
+                <CustomerFields
+                  type={detailState.data.type}
+                  value={editForm}
+                  onChange={(patch) => setEditForm((p) => ({ ...p, ...patch }))}
+                />
+                <div className={styles.formFoot}>
+                  <button
+                    className={`${ui.btn} ${ui.btnPrimary}`}
+                    type="button"
+                    onClick={() => void onUpdateCustomer()}
+                    disabled={!canUpdate || editState.status === "saving"}
                   >
-                    <option value="">Seçiniz…</option>
-                    {TURKEY_CITIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
+                    {editState.status === "saving" ? "Güncelleniyor…" : "Güncelle"}
+                  </button>
+                  {!canUpdate && editState.status !== "saving" ? (
+                    <span className={ui.note}>Eksik: {editMissingFields.join(", ")}</span>
+                  ) : null}
+                  {editState.status === "error" ? (
+                    <span className={ui.errorText} role="alert">
+                      {editState.message}
+                    </span>
+                  ) : null}
                 </div>
-              </div>
+              </>
+            ) : null}
+          </section>
+        </div>
+      ) : null}
 
-              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  onClick={() => void onCreateSubmit()}
-                  disabled={!canSubmit || createState.status === "saving"}
-                  style={{
-                    background: "#111827",
-                    color: "white",
-                    borderRadius: 12,
-                    padding: "10px 14px",
-                    opacity: !canSubmit || createState.status === "saving" ? 0.65 : 1,
-                    cursor:
-                      !canSubmit || createState.status === "saving" ? "not-allowed" : "pointer",
-                  }}
-                >
-                  {createState.status === "saving" ? "Kaydediliyor…" : "Kaydet"}
-                </button>
-                {!canSubmit && createState.status !== "saving" ? (
-                  <span style={{ color: "rgba(17,24,39,0.7)" }}>
-                    Eksik: {missingFields.join(", ")}
-                  </span>
-                ) : null}
-                {createState.status === "error" ? (
-                  <span style={{ color: "#b91c1c" }}>{createState.message}</span>
-                ) : null}
-                {createState.status === "saved" ? (
-                  <span style={{ color: "#047857" }}>Kaydedildi.</span>
-                ) : null}
+      {createOpen ? (
+        <div className={ui.backdrop} onClick={() => setCreateOpen(false)}>
+          <section
+            className={ui.sheet}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="customer-create-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className={ui.grabber} aria-hidden="true" />
+            <div className={ui.sheetHead}>
+              <div className={ui.titleBox}>
+                <h2 id="customer-create-title" className={ui.h2}>
+                  Yeni müşteri
+                </h2>
+                <span className={ui.sectionSub}>Bütün alanlar zorunlu.</span>
+              </div>
+              <button
+                ref={createCloseRef}
+                type="button"
+                className={ui.closeBtn}
+                onClick={() => setCreateOpen(false)}
+              >
+                Kapat
+              </button>
+            </div>
+
+            <div className={styles.typeSwitch}>
+              <span className={ui.labelText} id="customer-type-label">
+                Müşteri tipi
+              </span>
+              <div className={ui.chips} role="group" aria-labelledby="customer-type-label">
+                {(["individual", "corporate"] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    className={ui.chip}
+                    aria-pressed={createType === t}
+                    onClick={() => setCreateType(t)}
+                  >
+                    {t === "corporate" ? "Kurumsal (şirket)" : "Bireysel"}
+                  </button>
+                ))}
               </div>
             </div>
-          </div>
+
+            <CustomerFields
+              type={createType}
+              value={form}
+              onChange={(patch) => setForm((p) => ({ ...p, ...patch }))}
+            />
+
+            <div className={styles.formFoot}>
+              <button
+                className={`${ui.btn} ${ui.btnPrimary}`}
+                type="button"
+                onClick={() => void onCreateSubmit()}
+                disabled={!canSubmit || createState.status === "saving"}
+              >
+                {createState.status === "saving" ? "Kaydediliyor…" : "Kaydet"}
+              </button>
+              {!canSubmit && createState.status !== "saving" ? (
+                <span className={ui.note}>Eksik: {missingFields.join(", ")}</span>
+              ) : null}
+              {createState.status === "error" ? (
+                <span className={ui.errorText} role="alert">
+                  {createState.message}
+                </span>
+              ) : null}
+              {createState.status === "saved" ? <span className={styles.okText}>Kaydedildi.</span> : null}
+            </div>
+          </section>
         </div>
       ) : null}
     </main>
   );
 }
-

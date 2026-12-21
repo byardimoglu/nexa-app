@@ -2,6 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { ApiJsonPreview } from "@/app/_components/ApiJsonPreview";
+import ui from "@/app/_components/panelUi.module.css";
+
+import f from "./fleet.module.css";
+
 type ApiOk<T> = { ok: true; data: T; latencyMs?: number };
 type ApiErr = { ok: false; error: string; latencyMs?: number };
 
@@ -20,6 +25,33 @@ type FleetPriceRow = {
   updated_at: string;
 };
 
+/** İçe aktarma uç noktalarının döndürdüğü özet (import-text / import-file). */
+type ImportSummary = {
+  month?: string;
+  parsed?: number;
+  upserted?: number;
+  skipped?: number;
+  parseErrors?: Array<{ line?: string; error?: string }>;
+};
+
+/** Bir seferde çizilen satır/kart sayısı; "daha fazla göster" ile artar. */
+const STEP = 200;
+
+const MONTHS_TR = [
+  "Ocak",
+  "Şubat",
+  "Mart",
+  "Nisan",
+  "Mayıs",
+  "Haziran",
+  "Temmuz",
+  "Ağustos",
+  "Eylül",
+  "Ekim",
+  "Kasım",
+  "Aralık",
+];
+
 function monthKeyNow(): string {
   const d = new Date();
   const y = d.getFullYear();
@@ -27,9 +59,17 @@ function monthKeyNow(): string {
   return `${y}-${m}`;
 }
 
+/** "2026-12" → "Aralık 2026"; biçim dışıysa olduğu gibi. */
+function monthLabel(key: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(key.trim());
+  if (!m) return key.trim();
+  const idx = Number(m[2]) - 1;
+  return idx >= 0 && idx < 12 ? `${MONTHS_TR[idx]} ${m[1]}` : key.trim();
+}
+
 function formatTry(value: number | null) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return "-";
-  return `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(Math.trunc(value))}₺`;
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(Math.trunc(value))} ₺`;
 }
 
 function normalizeText(value: string) {
@@ -41,11 +81,69 @@ function normalizeText(value: string) {
     .trim();
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function asSummary(value: unknown): ImportSummary | null {
+  if (!isRecord(value)) return null;
+  const num = (k: string) => (typeof value[k] === "number" ? (value[k] as number) : undefined);
+  const errs = Array.isArray(value.parseErrors) ? (value.parseErrors as ImportSummary["parseErrors"]) : undefined;
+  return {
+    month: typeof value.month === "string" ? value.month : undefined,
+    parsed: num("parsed"),
+    upserted: num("upserted"),
+    skipped: num("skipped"),
+    parseErrors: errs,
+  };
+}
+
+function isMissingTable(message: string): boolean {
+  const ml = message.toLowerCase();
+  return ml.includes("fleet_prices") && (ml.includes("schema cache") || ml.includes("does not exist") || ml.includes("could not find"));
+}
+
+function ImportResult({ summary }: { summary: unknown }) {
+  const s = asSummary(summary);
+  if (!s || (s.upserted == null && s.skipped == null && !s.parseErrors)) {
+    return (
+      <div className={f.result} role="status">
+        <strong>Kaydedildi.</strong>
+        {summary ? <span>Özet: {JSON.stringify(summary)}</span> : null}
+      </div>
+    );
+  }
+  const errs = s.parseErrors ?? [];
+  const parts = [
+    `${(s.upserted ?? 0).toLocaleString("tr-TR")} fiyat kaydedildi`,
+    s.skipped ? `${s.skipped.toLocaleString("tr-TR")} satır atlandı` : null,
+    errs.length ? `${errs.length.toLocaleString("tr-TR")} satır okunamadı` : null,
+  ].filter(Boolean);
+  return (
+    <div className={f.result} role="status">
+      <strong>
+        Kaydedildi{s.month ? ` (${monthLabel(s.month)})` : ""}: {parts.join(" · ")}.
+      </strong>
+      {errs.length ? (
+        <ul className={f.resultList}>
+          {errs.slice(0, 8).map((e, i) => (
+            <li key={i}>
+              <code>{e.line ?? ""}</code> {e.error ? `— ${e.error}` : ""}
+            </li>
+          ))}
+          {errs.length > 8 ? <li>… ve {errs.length - 8} satır daha</li> : null}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 export function FleetPricesPanel() {
   const [month, setMonth] = useState(() => monthKeyNow());
   const [brandFilter, setBrandFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [q, setQ] = useState("");
+  const [limit, setLimit] = useState(STEP);
 
   const [state, setState] = useState<
     | { status: "idle" | "loading" }
@@ -56,6 +154,7 @@ export function FleetPricesPanel() {
   const [importText, setImportText] = useState("");
   const [importSource, setImportSource] = useState("PSA");
   const [importFile, setImportFile] = useState<File | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   const [importState, setImportState] = useState<
     | { status: "idle" }
     | { status: "saving" }
@@ -114,6 +213,10 @@ export function FleetPricesPanel() {
     });
   }, [state, brandFilter, categoryFilter, q]);
 
+  useEffect(() => {
+    setLimit(STEP);
+  }, [month, brandFilter, categoryFilter, q]);
+
   const onImport = useCallback(async () => {
     setImportState({ status: "saving" });
     try {
@@ -159,247 +262,334 @@ export function FleetPricesPanel() {
     }
   }, [importFile, month, importSource, load]);
 
+  const saving = importState.status === "saving";
+  const ready = state.status === "ready" ? state : null;
+  const visible = filtered.slice(0, limit);
+  const anyFilter = Boolean(brandFilter || categoryFilter || q.trim());
+  const monthText = month ? monthLabel(month) : "tüm aylar";
+
   return (
-    <section style={{ marginTop: 12 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-        <h2 style={{ margin: 0, fontSize: 16, letterSpacing: "-0.01em" }}>Aylık Filo Listeleri</h2>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <span style={{ color: "#6b7280", fontSize: 13 }}>Ay</span>
+    <main className={ui.page}>
+      <div className={ui.head}>
+        <div className={ui.titleBox}>
+          <h1 className={ui.h1}>Filo fiyatları</h1>
+          <span className={ui.meta}>
+            Markaların aylık kurumsal fiyat listeleri · {monthText}
+            {ready ? ` · ${ready.rows.length.toLocaleString("tr-TR")} kayıt` : ""}
+          </span>
+        </div>
+        <div className={ui.actions}>
+          <label className={f.monthField}>
+            Ay
             <input
+              type="month"
+              className={`${ui.input} ${f.monthInput}`}
               value={month}
               onChange={(e) => setMonth(e.target.value)}
               placeholder="2026-02"
-              style={{
-                border: "1px solid rgba(0,0,0,0.15)",
-                borderRadius: 10,
-                padding: "8px 10px",
-                font: "inherit",
-                width: 110,
-              }}
             />
           </label>
           <button
             type="button"
+            className={`${ui.btn} ${ui.btnSecondary} ${ui.iconBtn}`}
             onClick={() => void load()}
-            style={{
-              border: "1px solid rgba(0,0,0,0.15)",
-              background: "#fff",
-              borderRadius: 10,
-              padding: "8px 10px",
-              cursor: "pointer",
-              font: "inherit",
-            }}
+            disabled={state.status === "loading"}
+            aria-label="Listeyi yenile"
+            title="Listeyi yenile"
           >
-            Yenile
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+              <path d="M20 4v7h-7" />
+            </svg>
           </button>
         </div>
       </div>
 
-      <div style={{ marginTop: 10, display: "grid", gap: 10, gridTemplateColumns: "1fr 1fr" }}>
-        <div style={{ border: "1px solid rgba(0,0,0,0.12)", borderRadius: 12, padding: 12, background: "#fff" }}>
-          <h3 style={{ margin: "0 0 8px", fontSize: 14 }}>Toplu Ekle (Kopyala/Yapıştır)</h3>
-          <p style={{ margin: "0 0 8px", color: "#6b7280", fontSize: 12.5 }}>
-            Excel’den tabloyu seçip kopyalayabilirsiniz. Başlık satırı varsa otomatik tanır. Sütunlar: Marka | Araç | Model Yılı | Filo Fiyatı | Peşin Fiyatı
-          </p>
-
-          <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
-            <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
-              <span style={{ color: "#6b7280", fontSize: 13 }}>Dosya</span>
-              <input
-                type="file"
-                accept=".xlsx,.xls,.csv,.tsv,.txt"
-                onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
-              />
-            </label>
-            <button
-              type="button"
-              onClick={() => void onImportFile()}
-              disabled={importState.status === "saving" || !importFile}
-              style={{
-                border: "1px solid rgba(0,0,0,0.15)",
-                background: importState.status === "saving" ? "#e5e7eb" : "#111827",
-                color: importState.status === "saving" ? "#111827" : "#fff",
-                borderRadius: 10,
-                padding: "8px 10px",
-                cursor: importState.status === "saving" ? "not-allowed" : "pointer",
-                font: "inherit",
-              }}
-              title="Excel/CSV/TSV dosyasını yükleyip içeri aktarır."
-            >
-              {importState.status === "saving" ? "Yükleniyor…" : "Dosyayı Kaydet"}
-            </button>
-            <span style={{ color: "#6b7280", fontSize: 12.5 }}>
-              (Resim/PDF için OCR daha sonra eklenebilir.)
+      {state.status === "error" ? (
+        <div className={ui.warnBox} role="alert">
+          <strong>Filo fiyatları yüklenemedi.</strong> {state.message}
+          {isMissingTable(state.message) ? (
+            <span className={f.hintLine}>
+              Veritabanında fleet_prices tablosu yok: Supabase SQL Editor&apos;da scripts/sql/fleet_prices.sql çalıştırılmalı,
+              30-60 sn sonra sayfa yenilenmeli.
             </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      <section className={ui.section} aria-labelledby="fleet-import-title">
+        <div className={ui.sectionHead}>
+          <h2 id="fleet-import-title" className={ui.h2}>
+            İçe aktar
+          </h2>
+          <span className={ui.sectionSub}>
+            {month ? (
+              <>
+                Liste <strong>{monthLabel(month)}</strong> ayına kaydedilir
+              </>
+            ) : (
+              "Önce yukarıdan ay seçin"
+            )}
+          </span>
+        </div>
+
+        <label className={f.sourceField}>
+          Kaynak
+          <input
+            className={`${ui.input} ${f.sourceInput}`}
+            value={importSource}
+            onChange={(e) => setImportSource(e.target.value)}
+            placeholder="PSA"
+          />
+        </label>
+
+        <div className={f.importGrid}>
+          <div className={f.importCol}>
+            <span className={f.colTitle}>Dosyadan</span>
+            <div
+              className={`${f.drop} ${dragOver ? f.dropActive : ""}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(false);
+                const file = e.dataTransfer.files?.[0];
+                if (file) setImportFile(file);
+              }}
+            >
+              <svg className={f.dropIcon} aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 15V4M7 9l5-5 5 5" />
+                <path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" />
+              </svg>
+              <div className={f.dropText}>
+                <span className={f.fileName}>{importFile ? importFile.name : "Dosya seçilmedi"}</span>
+                <span className={ui.sub}>
+                  {importFile
+                    ? `${Math.max(1, Math.round(importFile.size / 1024)).toLocaleString("tr-TR")} KB`
+                    : ".xlsx, .xls, .csv, .tsv veya .txt; resim ve PDF henüz okunmuyor"}
+                </span>
+              </div>
+              <div className={f.dropActions}>
+                <label className={`${ui.btn} ${ui.btnSecondary} ${f.fileLabel}`}>
+                  {importFile ? "Başka dosya seç" : "Dosya seç"}
+                  <input
+                    type="file"
+                    className={f.srOnly}
+                    accept=".xlsx,.xls,.csv,.tsv,.txt"
+                    onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
+                  />
+                </label>
+                <button
+                  className={`${ui.btn} ${ui.btnPrimary}`}
+                  type="button"
+                  onClick={() => void onImportFile()}
+                  disabled={saving || !importFile}
+                  title="Excel/CSV/TSV dosyasını yükleyip içeri aktarır."
+                >
+                  {saving ? "Yükleniyor…" : "Dosyayı kaydet"}
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8, flexWrap: "wrap" }}>
-            <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
-              <span style={{ color: "#6b7280", fontSize: 13 }}>Kaynak</span>
-              <input
-                value={importSource}
-                onChange={(e) => setImportSource(e.target.value)}
-                placeholder="PSA"
-                style={{
-                  border: "1px solid rgba(0,0,0,0.15)",
-                  borderRadius: 10,
-                  padding: "8px 10px",
-                  font: "inherit",
-                  width: 160,
-                }}
+          <div className={f.importCol}>
+            <label className={ui.fieldLabel}>
+              <span className={f.colTitle}>Kopyala-yapıştır</span>
+              <textarea
+                className={`${ui.textarea} ${f.paste}`}
+                value={importText}
+                onChange={(e) => setImportText(e.target.value)}
+                rows={6}
+                placeholder={`Örnek:\nMARKA\tELEKTRIKLI ARACLAR\tMODEL YILI\tSUBAT FILO FIYATI\tSUBAT FILO PESIN FIYATI\nCITROEN\tYeni e-C3 max 83 Kw\t2025\t1.450.000\t1.363.000`}
               />
             </label>
-            <button
-              type="button"
-              onClick={() => void onImport()}
-              disabled={importState.status === "saving" || !importText.trim()}
-              style={{
-                border: "1px solid rgba(0,0,0,0.15)",
-                background: importState.status === "saving" ? "#e5e7eb" : "#111827",
-                color: importState.status === "saving" ? "#111827" : "#fff",
-                borderRadius: 10,
-                padding: "8px 10px",
-                cursor: importState.status === "saving" ? "not-allowed" : "pointer",
-                font: "inherit",
-              }}
-            >
-              {importState.status === "saving" ? "Kaydediliyor…" : "Kaydet"}
-            </button>
-          </div>
-
-          <textarea
-            value={importText}
-            onChange={(e) => setImportText(e.target.value)}
-            rows={10}
-            placeholder={`Örnek:\nMARKA\tELEKTRIKLI ARACLAR\tMODEL YILI\tSUBAT FILO FIYATI\tSUBAT FILO PESIN FIYATI\nCITROEN\tYeni e-C3 max 83 Kw\t2025\t1.450.000\t1.363.000`}
-            style={{
-              width: "100%",
-              border: "1px solid rgba(0,0,0,0.15)",
-              borderRadius: 10,
-              padding: 10,
-              font: "inherit",
-              resize: "vertical",
-            }}
-          />
-
-          {importState.status === "error" ? (
-            <p style={{ marginTop: 8, color: "#b91c1c" }}>Hata: {importState.message}</p>
-          ) : null}
-          {importState.status === "success" ? (
-            <p style={{ marginTop: 8, color: "#065f46" }}>
-              Kaydedildi. {importState.summary ? `Özet: ${JSON.stringify(importState.summary)}` : ""}
-            </p>
-          ) : null}
-        </div>
-
-        <div style={{ border: "1px solid rgba(0,0,0,0.12)", borderRadius: 12, padding: 12, background: "#fff" }}>
-          <h3 style={{ margin: "0 0 8px", fontSize: 14 }}>Filtreler</h3>
-
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-            <select
-              value={brandFilter}
-              onChange={(e) => setBrandFilter(e.target.value)}
-              style={{ border: "1px solid rgba(0,0,0,0.15)", borderRadius: 10, padding: "9px 11px", background: "#fff" }}
-            >
-              <option value="">Tüm Markalar</option>
-              {brandOptions.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              style={{ border: "1px solid rgba(0,0,0,0.15)", borderRadius: 10, padding: "9px 11px", background: "#fff" }}
-            >
-              <option value="">Tüm Kategoriler</option>
-              {categoryOptions.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Ara: marka / araç"
-              style={{
-                flex: "1 1 260px",
-                minWidth: 220,
-                border: "1px solid rgba(0,0,0,0.15)",
-                borderRadius: 10,
-                padding: "9px 11px",
-                font: "inherit",
-              }}
-            />
-          </div>
-
-          <div style={{ marginTop: 10, color: "#6b7280", fontSize: 12.5 }}>
-            {state.status === "ready" ? `${filtered.length} kayıt` : null}
+            <div className={f.pasteFoot}>
+              <span className={ui.sub}>Sütunlar: Marka | Araç | Model yılı | Filo fiyatı | Peşin fiyatı</span>
+              <button
+                className={`${ui.btn} ${ui.btnPrimary}`}
+                type="button"
+                onClick={() => void onImport()}
+                disabled={saving || !importText.trim()}
+              >
+                {saving ? "Kaydediliyor…" : "Yapıştırılanı kaydet"}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div style={{ marginTop: 12 }}>
-        {state.status === "loading" ? <p>Yükleniyor…</p> : null}
-        {state.status === "error" ? <p style={{ color: "#b91c1c" }}>{state.message}</p> : null}
+        <p className={ui.note}>
+          Excel&apos;den tabloyu seçip kopyalayabilirsiniz; başlık satırı varsa kendiliğinden tanınır. Aynı ay, marka, kategori,
+          araç ve model yılı için tekrar yüklenen fiyat eskisinin yerine geçer.
+        </p>
 
-        {state.status === "ready" ? (
-          <div style={{ border: "1px solid rgba(0,0,0,0.12)", borderRadius: 12, background: "var(--surface)", overflow: "auto", maxHeight: "72vh" }}>
-            <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0 }}>
-              <thead style={{ position: "sticky", top: 0, background: "#fff", zIndex: 2 }}>
+        {importState.status === "error" ? (
+          <p className={ui.errorText} role="alert">
+            Hata: {importState.message}
+          </p>
+        ) : null}
+        {importState.status === "success" ? <ImportResult summary={importState.summary} /> : null}
+      </section>
+
+      {state.status === "loading" || state.status === "idle" ? <p className={ui.note}>Yükleniyor…</p> : null}
+
+      {ready ? (
+        <>
+          <div className={f.filters}>
+            <label className={f.inlineField}>
+              Marka
+              <select className={ui.select} value={brandFilter} onChange={(e) => setBrandFilter(e.target.value)}>
+                <option value="">Tüm markalar</option>
+                {brandOptions.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={ui.search}>
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className={ui.muted}>
+                <circle cx="8" cy="8" r="5.5" />
+                <path d="M12.5 12.5L16 16" />
+              </svg>
+              <input
+                type="search"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Marka, araç, model yılı ara"
+                aria-label="Filo fiyatlarında ara"
+              />
+            </label>
+          </div>
+
+          {categoryOptions.length > 1 || categoryFilter ? (
+            <div className={`${ui.chips} ${ui.scrollOnMobile}`} role="group" aria-label="Kategori">
+              {["", ...categoryOptions].map((c) => (
+                <button
+                  key={c || "all"}
+                  type="button"
+                  className={ui.chip}
+                  aria-pressed={categoryFilter === c}
+                  onClick={() => setCategoryFilter(c)}
+                >
+                  {c || "Tümü"}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          <div className={ui.countLine}>
+            <span>
+              {filtered.length.toLocaleString("tr-TR")} kayıt
+              {anyFilter ? ` (toplam ${ready.rows.length.toLocaleString("tr-TR")})` : ""}
+            </span>
+            {anyFilter ? (
+              <button
+                type="button"
+                className={ui.linkBtn}
+                onClick={() => {
+                  setBrandFilter("");
+                  setCategoryFilter("");
+                  setQ("");
+                }}
+              >
+                Filtreleri temizle
+              </button>
+            ) : null}
+          </div>
+
+          <div className={ui.tableWrap}>
+            <table className={ui.tableFluid}>
+              <thead>
                 <tr>
-                  {[
-                    "Marka",
-                    "Kategori",
-                    "Araç",
-                    "Model Yılı",
-                    "Filo Fiyatı",
-                    "Peşin Fiyatı",
-                  ].map((h) => (
-                    <th
-                      key={h}
-                      style={{
-                        textAlign: "left",
-                        fontWeight: 650,
-                        padding: "10px 12px",
-                        borderBottom: "1px solid rgba(0,0,0,0.08)",
-                        whiteSpace: "nowrap",
-                        fontSize: 12.5,
-                      }}
-                    >
-                      {h}
-                    </th>
-                  ))}
+                  <th scope="col">Marka</th>
+                  <th scope="col">Kategori</th>
+                  <th scope="col">Araç</th>
+                  <th scope="col">Model yılı</th>
+                  <th scope="col" className={ui.right}>
+                    Filo fiyatı
+                  </th>
+                  <th scope="col" className={ui.right}>
+                    Peşin fiyatı
+                  </th>
+                  <th scope="col">Kaynak</th>
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((r) => (
-                  <tr key={r.id} style={{ borderTop: "1px solid rgba(0,0,0,0.08)" }}>
-                    <td style={{ padding: "10px 12px", whiteSpace: "nowrap" }}>{r.brand}</td>
-                    <td style={{ padding: "10px 12px", whiteSpace: "nowrap", color: "#374151" }}>{r.category}</td>
-                    <td style={{ padding: "10px 12px", minWidth: 360 }}>{r.vehicle_name}</td>
-                    <td style={{ padding: "10px 12px", whiteSpace: "nowrap" }}>{r.model_year ?? "-"}</td>
-                    <td style={{ padding: "10px 12px", whiteSpace: "nowrap" }}>{formatTry(r.fleet_price_try)}</td>
-                    <td style={{ padding: "10px 12px", whiteSpace: "nowrap" }}>{formatTry(r.cash_price_try)}</td>
+                {visible.map((r) => (
+                  <tr key={r.id}>
+                    <td className={`${ui.strong} ${f.nowrap}`}>{r.brand}</td>
+                    <td className={`${ui.text2} ${f.nowrap}`}>{r.category}</td>
+                    <td className={f.vehicleCell}>{r.vehicle_name}</td>
+                    <td className={ui.num}>{r.model_year ?? "—"}</td>
+                    <td className={`${ui.right} ${f.price}`}>{formatTry(r.fleet_price_try)}</td>
+                    <td className={`${ui.right} ${ui.num} ${f.nowrap}`}>{formatTry(r.cash_price_try)}</td>
+                    <td className={ui.text2}>{r.source || "—"}</td>
                   </tr>
                 ))}
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={6} style={{ padding: 14, color: "rgba(17,24,39,0.7)", fontStyle: "italic" }}>
-                      Sonuç bulunamadı.
+                    <td colSpan={7} className={ui.muted}>
+                      {ready.rows.length
+                        ? "Sonuç bulunamadı."
+                        : `${monthText[0].toLocaleUpperCase("tr-TR")}${monthText.slice(1)} için kayıt yok. Yukarıdan liste yükleyebilirsiniz.`}
                     </td>
                   </tr>
                 ) : null}
               </tbody>
             </table>
           </div>
-        ) : null}
-      </div>
-    </section>
+
+          <div className={ui.cardList}>
+            {visible.map((r) => (
+              <div key={r.id} className={f.fCard}>
+                <div className={ui.cellStack}>
+                  <span className={ui.sub}>
+                    {[r.brand, r.category].filter(Boolean).join(" · ")}
+                  </span>
+                  <span className={f.fName}>{r.vehicle_name}</span>
+                </div>
+                <div className={ui.vPriceRow}>
+                  <div className={ui.cellStack}>
+                    <span className={ui.label}>Filo fiyatı</span>
+                    <span className={ui.big}>{formatTry(r.fleet_price_try)}</span>
+                  </div>
+                  <div className={ui.cellStackRight}>
+                    <span className={ui.label}>Peşin fiyatı</span>
+                    <span className={`${ui.num} ${ui.semibold}`}>{formatTry(r.cash_price_try)}</span>
+                  </div>
+                </div>
+                <div className={ui.vMeta}>
+                  <span>Model yılı {r.model_year ?? "—"}</span>
+                  <span>{r.source || ""}</span>
+                </div>
+              </div>
+            ))}
+            {filtered.length === 0 ? (
+              <div className={ui.empty}>{ready.rows.length ? "Sonuç bulunamadı." : "Bu ay için kayıt yok."}</div>
+            ) : null}
+          </div>
+
+          {filtered.length > visible.length ? (
+            <div className={ui.more}>
+              <button type="button" className={`${ui.btn} ${ui.btnSecondary}`} onClick={() => setLimit((n) => n + STEP)}>
+                {Math.min(STEP, filtered.length - visible.length)} kayıt daha göster (kalan{" "}
+                {(filtered.length - visible.length).toLocaleString("tr-TR")})
+              </button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      <details className={`${ui.debug} ${ui.onlyDesktop}`}>
+        <summary>Hata ayıklama: ham JSON</summary>
+        <div className={f.debugBody}>
+          <h3 className={ui.h3}>Filo fiyatları (ham)</h3>
+          <ApiJsonPreview endpoint="/api/fleet-prices?limit=50" />
+        </div>
+      </details>
+    </main>
   );
 }

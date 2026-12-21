@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { fetchRowVehicles } from "@/lib/offers/server";
 import { createSupabaseClient } from "@/lib/supabase/client";
 
 function getString(row: unknown, key: string): string {
@@ -138,12 +139,27 @@ export async function GET(
     dealers = dealersRes.data ?? [];
   }
 
+  // Each quote row carries its own vehicle, so a draft can cover several
+  // different brands/models at once.
+  const rowVehiclesRes = await fetchRowVehicles(
+    supabase,
+    (quotesRes.data ?? []) as Array<Record<string, unknown>>,
+    vehicleId,
+  );
+  if (!rowVehiclesRes.ok) {
+    return NextResponse.json(
+      { ok: false, error: rowVehiclesRes.error, latencyMs: Date.now() - startedAt },
+      { status: 500 },
+    );
+  }
+
   return NextResponse.json({
     ok: true,
     research: researchRes.data,
     customer: customerRes.data ?? null,
     vehicle: vehicleRes.data ?? null,
     quotes: quotesRes.data ?? [],
+    vehicles: rowVehiclesRes.vehicles,
     dealers,
     locked: isConvertedStatus(getString(researchRes.data, "status")) && hasLinkedOffer,
     latencyMs: Date.now() - startedAt,
@@ -202,7 +218,11 @@ export async function PATCH(
   const updatePayload: Record<string, unknown> = {};
 
   if (typeof body.customer_id === "string") updatePayload.customer_id = body.customer_id.trim();
-  if (typeof body.vehicle_id === "string") updatePayload.vehicle_id = body.vehicle_id.trim();
+  // Vehicles live on the quote rows now; the header only mirrors the primary one.
+  if (typeof body.vehicle_id === "string") {
+    updatePayload.vehicle_id = body.vehicle_id.trim() || null;
+  }
+  if (body.vehicle_id === null) updatePayload.vehicle_id = null;
 
   const vehicleCount = toNumber(body.vehicle_count);
   if (typeof vehicleCount === "number") updatePayload.vehicle_count = Math.max(1, Math.trunc(vehicleCount));
@@ -210,6 +230,10 @@ export async function PATCH(
   const ref = toNumber(body.reference_price);
   if (typeof ref === "number") updatePayload.reference_price = ref;
   if (body.reference_price === null) updatePayload.reference_price = null;
+
+  const modelYear = toNumber((body as any).model_year);
+  if (typeof modelYear === "number") updatePayload.model_year = Math.trunc(modelYear);
+  if ((body as any).model_year === null) updatePayload.model_year = null;
 
   if (typeof body.note === "string") updatePayload.note = body.note.trim();
   if (body.note === null) updatePayload.note = null;

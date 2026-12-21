@@ -19,9 +19,5 @@ export default async function Page({
   const t = sp.title;
   const desiredTitle = typeof t === "string" ? t : Array.isArray(t) ? t[0] : undefined;
 
-  return (
-    <main style={{ padding: 16, fontSize: 14, lineHeight: 1.35 }}>
-      <LeaseBuyReportDetail id={id} autoPrint={autoPrint} onePage={onePage} desiredTitle={desiredTitle} />
-    </main>
-  );
+  return <LeaseBuyReportDetail id={id} autoPrint={autoPrint} onePage={onePage} desiredTitle={desiredTitle} />;
 }

@@ -1,0 +1,276 @@
+{
+  "schemaVersion": 2,
+  "source": {
+    "title": "Cumhurbaşkanı Kararı, Karar Sayısı: 10115",
+    "decreeNo": "10115",
+    "decreeDate": "2025-07-23",
+    "gazetteDate": "2025-07-24",
+    "gazetteNo": "32965",
+    "effectiveFrom": "2025-07-24",
+    "tariff": "4760 sayılı Kanun (II) sayılı liste, 87.03 G.T.İ.P. — Diğerleri",
+    "pdf": "/otv/20250724-5.pdf"
+  },
+  "kdvRate": 0.2,
+  "groups": [
+    {
+      "id": "phev-1600",
+      "label": "Plug-in hibrit, motor silindir hacmi 1600 cm³'ü geçmeyenler",
+      "vehicleClass": "PASSENGER",
+      "engineTypes": [
+        "PLUG_IN"
+      ],
+      "ccMax": 1600,
+      "assumption": "Plug-in koşullarının (birleşik CO₂ 25 g/km'nin altında, elektrikli menzil en az 70 km) sağlandığı varsayıldı.",
+      "brackets": [
+        {
+          "upTo": 1350000,
+          "rate": 0.45
+        },
+        {
+          "upTo": null,
+          "rate": 0.75
+        }
+      ]
+    },
+    {
+      "id": "phev-1800",
+      "label": "Plug-in hibrit, motor silindir hacmi 1600 cm³'ü geçen fakat 1800 cm³'ü geçmeyenler",
+      "vehicleClass": "PASSENGER",
+      "engineTypes": [
+        "PLUG_IN"
+      ],
+      "ccOver": 1600,
+      "ccMax": 1800,
+      "assumption": "Plug-in koşullarının (birleşik CO₂ 25 g/km'nin altında, elektrikli menzil en az 70 km) sağlandığı varsayıldı.",
+      "brackets": [
+        {
+          "upTo": 1350000,
+          "rate": 0.85
+        }
+      ],
+      "note": "Karar bu grup için yalnızca 1.350.000 TL'ye kadar matrahı düzenler; aşan matrahta genel silindir hacmi kuralları uygulanır."
+    },
+    {
+      "id": "ev-160",
+      "label": "Sadece elektrik motorlu, motor gücü 160 kW'ı geçmeyenler",
+      "vehicleClass": "PASSENGER",
+      "engineTypes": [
+        "EV"
+      ],
+      "electricKwMax": 160,
+      "unknownReason": "Elektrik motoru gücü bilinmiyor: 160 kW'a kadar %25/%55, üstünde %65/%75.",
+      "brackets": [
+        {
+          "upTo": 1650000,
+          "rate": 0.25
+        },
+        {
+          "upTo": null,
+          "rate": 0.55
+        }
+      ]
+    },
+    {
+      "id": "ev-160-plus",
+      "label": "Sadece elektrik motorlu, motor gücü 160 kW'ı geçenler",
+      "vehicleClass": "PASSENGER",
+      "engineTypes": [
+        "EV"
+      ],
+      "electricKwOver": 160,
+      "unknownReason": "Elektrik motoru gücü bilinmiyor: 160 kW'a kadar %25/%55, üstünde %65/%75.",
+      "brackets": [
+        {
+          "upTo": 1650000,
+          "rate": 0.65
+        },
+        {
+          "upTo": null,
+          "rate": 0.75
+        }
+      ]
+    },
+    {
+      "id": "hybrid-1800",
+      "label": "1600–2000 cm³, elektrik motoru da olan; elektrik motor gücü 50 kW'ı geçip silindir hacmi 1800 cm³'ü geçmeyenler",
+      "vehicleClass": "PASSENGER",
+      "engineTypes": [
+        "HYBRID",
+        "PLUG_IN"
+      ],
+      "ccOver": 1600,
+      "ccMax": 1800,
+      "electricKwOver": 50,
+      "ifElectricKwUnknown": "assume",
+      "assumptionIfUnknown": "Tam hibrit: elektrik motoru gücünün 50 kW'ı geçtiği varsayıldı (veride yok).",
+      "brackets": [
+        {
+          "upTo": 1250000,
+          "rate": 0.7
+        },
+        {
+          "upTo": null,
+          "rate": 0.8
+        }
+      ]
+    },
+    {
+      "id": "hybrid-2500",
+      "label": "2000 cm³'ü geçen, elektrik motoru da olan; elektrik motor gücü 100 kW'ı geçip silindir hacmi 2500 cm³'ü geçmeyenler",
+      "vehicleClass": "PASSENGER",
+      "engineTypes": [
+        "HYBRID",
+        "PLUG_IN"
+      ],
+      "ccOver": 2000,
+      "ccMax": 2500,
+      "electricKwOver": 100,
+      "ifElectricKwUnknown": "unknown",
+      "unknownReason": "Elektrik motoru gücü bilinmiyor: 100 kW'ı geçiyorsa %150/%170, geçmiyorsa %220.",
+      "brackets": [
+        {
+          "upTo": 1650000,
+          "rate": 1.5
+        },
+        {
+          "upTo": null,
+          "rate": 1.7
+        }
+      ]
+    },
+    {
+      "id": "ice-1400",
+      "label": "Motor silindir hacmi 1400 cm³'ü geçmeyenler",
+      "vehicleClass": "PASSENGER",
+      "engineTypes": [
+        "ICE",
+        "HYBRID",
+        "PLUG_IN"
+      ],
+      "ccMax": 1400,
+      "brackets": [
+        {
+          "upTo": 650000,
+          "rate": 0.7
+        },
+        {
+          "upTo": 900000,
+          "rate": 0.75
+        },
+        {
+          "upTo": 1100000,
+          "rate": 0.8
+        },
+        {
+          "upTo": null,
+          "rate": 0.9
+        }
+      ]
+    },
+    {
+      "id": "ice-1600",
+      "label": "Motor silindir hacmi 1400 cm³'ü geçen fakat 1600 cm³'ü geçmeyenler",
+      "vehicleClass": "PASSENGER",
+      "engineTypes": [
+        "ICE",
+        "HYBRID",
+        "PLUG_IN"
+      ],
+      "ccOver": 1400,
+      "ccMax": 1600,
+      "brackets": [
+        {
+          "upTo": 850000,
+          "rate": 0.75
+        },
+        {
+          "upTo": 1100000,
+          "rate": 0.8
+        },
+        {
+          "upTo": 1650000,
+          "rate": 0.9
+        },
+        {
+          "upTo": null,
+          "rate": 1.0
+        }
+      ]
+    },
+    {
+      "id": "ice-2000",
+      "label": "Motor silindir hacmi 1600 cm³'ü geçen fakat 2000 cm³'ü geçmeyenler (diğerleri)",
+      "vehicleClass": "PASSENGER",
+      "engineTypes": [
+        "ICE",
+        "HYBRID",
+        "PLUG_IN"
+      ],
+      "ccOver": 1600,
+      "ccMax": 2000,
+      "brackets": [
+        {
+          "upTo": 1650000,
+          "rate": 1.5
+        },
+        {
+          "upTo": null,
+          "rate": 1.7
+        }
+      ]
+    },
+    {
+      "id": "ice-2000-plus",
+      "label": "Motor silindir hacmi 2000 cm³'ü geçenler (diğerleri)",
+      "vehicleClass": "PASSENGER",
+      "engineTypes": [
+        "ICE",
+        "HYBRID",
+        "PLUG_IN"
+      ],
+      "ccOver": 2000,
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 2.2
+        }
+      ]
+    },
+    {
+      "id": "commercial-passenger",
+      "label": "Camlı koltuklu ticari / City Van / Combi",
+      "vehicleClass": "COMMERCIAL_PASSENGER",
+      "engineTypes": [
+        "ICE",
+        "HYBRID",
+        "PLUG_IN",
+        "EV"
+      ],
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 0.15
+        }
+      ],
+      "assumption": "Ticari araç oranı 10115 sayılı Karar kapsamı dışında; önceki kural setinden alındı, resmî kaynakla doğrulanmadı."
+    },
+    {
+      "id": "commercial-panel-van",
+      "label": "Kapalı panel van / camsız kapalı ticari",
+      "vehicleClass": "COMMERCIAL_PANEL_VAN",
+      "engineTypes": [
+        "ICE",
+        "HYBRID",
+        "PLUG_IN",
+        "EV"
+      ],
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 0.04
+        }
+      ],
+      "assumption": "Ticari araç oranı 10115 sayılı Karar kapsamı dışında; önceki kural setinden alındı, resmî kaynakla doğrulanmadı."
+    }
+  ]
+}

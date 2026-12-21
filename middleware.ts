@@ -15,6 +15,11 @@ function isPublicPath(pathname: string): boolean {
 export function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
+  // Dev / local kullanım: NEXA_AUTH_DISABLED=1 ise auth kapatılır.
+  if (process.env.NEXA_AUTH_DISABLED === "1") {
+    return NextResponse.next();
+  }
+
   if (isPublicPath(pathname)) {
     return NextResponse.next();
   }

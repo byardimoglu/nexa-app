@@ -53,6 +53,16 @@ export type LeaseMetrics = {
   netLeaseCost: number;
 };
 
+export type LeaseStrategyMetrics = {
+  capitalBase: number;
+  futureValueAtLeaseEnd: number;
+  investmentGainAtLeaseEnd: number;
+  estimatedMonthlyInvestmentIncome: number;
+  leaseCoverageRatio: number;
+  netLeaseCostAfterInvestment: number;
+  canInvestmentIncomeCoverLease: boolean;
+};
+
 export type KsoVerdict = {
   kso: number;
   verdict: "BUY_STRONG" | "NEUTRAL" | "LEASE";
@@ -64,6 +74,7 @@ export type LeaseBuyResult = {
   ok: true;
   buy: BuyMetrics;
   lease: LeaseMetrics;
+  leaseStrategy: LeaseStrategyMetrics;
   kso: KsoVerdict;
   executiveSummary: string;
 };
@@ -178,6 +189,12 @@ export function calcLeaseBuy(input: LeaseBuyInputs): LeaseBuyResult {
   const totalLeasePayments = Math.max(0, l.monthlyLease) * Math.max(1, Math.trunc(l.termMonths));
   const taxAdvantage = Math.max(0, l.taxAdvantageTotal ?? 0);
   const netLeaseCost = Math.max(0, l.upfrontPayment) + totalLeasePayments - taxAdvantage;
+  const leaseFutureValue = futureValue(capitalBase, altMonthlyRate, Math.max(1, Math.trunc(l.termMonths)));
+  const leaseInvestmentGain = Math.max(0, leaseFutureValue - capitalBase);
+  const estimatedMonthlyInvestmentIncome = capitalBase * altMonthlyRate;
+  const leaseCoverageRatio = l.monthlyLease > 0 ? estimatedMonthlyInvestmentIncome / l.monthlyLease : 0;
+  const netLeaseCostAfterInvestment = netLeaseCost - leaseInvestmentGain;
+  const canInvestmentIncomeCoverLease = l.monthlyLease <= 0 ? true : estimatedMonthlyInvestmentIncome >= l.monthlyLease;
 
   const ksoRaw = netLeaseCost === 0 ? Number.POSITIVE_INFINITY : netBuyCost / netLeaseCost;
   const kso = Number.isFinite(ksoRaw) ? ksoRaw : Number.POSITIVE_INFINITY;
@@ -211,6 +228,18 @@ export function calcLeaseBuy(input: LeaseBuyInputs): LeaseBuyResult {
   })();
 
   const recommendedLabel = verdict.recommended === "SATIN_ALMA" ? "SATIN ALMA" : verdict.recommended === "KIRALAMA" ? "KİRALAMA" : "KARARSIZ / NÖTR";
+  const coverageText = l.monthlyLease <= 0
+    ? "Kira ödemesi tanımlanmadığı için yatırım getirisi ile kira karşılama hesabı nötr kalmıştır."
+    : canInvestmentIncomeCoverLease
+      ? "Satın almaya ayrılacak sermayenin yatırıma yönlendirilmesi halinde tahmini aylık getiri kira ödemesini karşılayabilecek seviyededir."
+      : "Satın almaya ayrılacak sermayenin yatırıma yönlendirilmesi halinde oluşan tahmini aylık getiri kira ödemesini tek başına tam karşılamamaktadır."
+      ;
+  const adjustedComparisonText = netLeaseCostAfterInvestment < realBuyCost
+    ? "Yatırım etkisi dahil edildiğinde kiralama stratejisinin düzeltilmiş toplam maliyeti satın almadan daha avantajlı görünmektedir."
+    : netLeaseCostAfterInvestment > realBuyCost
+      ? "Yatırım etkisi dahil edildiğinde satın alma stratejisinin düzeltilmiş toplam maliyeti daha avantajlı görünmektedir."
+      : "Yatırım etkisi dahil edildiğinde iki strateji birbirine oldukça yakın görünmektedir."
+      ;
 
   const executiveSummary =
     "Bu rapor, araç edinim yöntemlerinin operasyonel ihtiyaçtan bağımsız olarak\n" +
@@ -220,7 +249,9 @@ export function calcLeaseBuy(input: LeaseBuyInputs): LeaseBuyResult {
     "daha avantajlı olduğu görülmektedir.\n\n" +
     "Değerlendirme; yalnızca görünen nakit çıkışlarını değil,\n" +
     "alternatif yatırım getirisi, fırsat maliyeti ve sermayenin\n" +
-    "kullanım etkinliğini birlikte ele alan bütüncül bir finansal yaklaşım sunmaktadır.";
+    "kullanım etkinliğini birlikte ele alan bütüncül bir finansal yaklaşım sunmaktadır.\n\n" +
+    `${coverageText}\n` +
+    `${adjustedComparisonText}`;
 
   return {
     ok: true,
@@ -235,6 +266,15 @@ export function calcLeaseBuy(input: LeaseBuyInputs): LeaseBuyResult {
     lease: {
       totalLeasePayments,
       netLeaseCost,
+    },
+    leaseStrategy: {
+      capitalBase,
+      futureValueAtLeaseEnd: leaseFutureValue,
+      investmentGainAtLeaseEnd: leaseInvestmentGain,
+      estimatedMonthlyInvestmentIncome,
+      leaseCoverageRatio,
+      netLeaseCostAfterInvestment,
+      canInvestmentIncomeCoverLease,
     },
     kso: verdict,
     executiveSummary,

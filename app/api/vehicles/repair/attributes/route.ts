@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 
 import { createSupabaseClient } from "@/lib/supabase/client";
 import {
-  ccToEngineVolume,
   extractEnginePowerHp,
   normalizeFuelType,
   normalizeTransmission,
@@ -32,6 +31,12 @@ function requireSyncKey(req: Request) {
   if (!got || got !== expected) {
     throw new Error("Unauthorized: missing or invalid x-sync-key");
   }
+}
+
+/** 1499cc -> "1.5" */
+function ccToEngineVolume(engineCc: number | null): string | null {
+  if (typeof engineCc !== "number" || !Number.isFinite(engineCc) || engineCc <= 0) return null;
+  return (engineCc / 1000).toFixed(1);
 }
 
 function parseCcFromPackageName(packageName: string): number | null {

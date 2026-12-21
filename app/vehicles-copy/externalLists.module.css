@@ -1,0 +1,107 @@
+/*
+ * Resmî marka listeleri (deneme sayfası). Ortak parçalar panelUi.module.css'te.
+ * Taslak: "Liste fiyatları (yönetim)" panosundaki "Resmî marka listeleri" kartı ve Liste fiyatları sayfası.
+ */
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.sourceField {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.sourceSelect.sourceSelect {
+  max-width: none;
+  width: 100%;
+}
+
+.sourceMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 13px;
+  color: var(--p-muted);
+  min-width: 0;
+}
+
+.url {
+  overflow-wrap: anywhere;
+}
+
+.extLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--p-link);
+  font-weight: 600;
+  font-size: 13.5px;
+  text-decoration: none;
+  min-height: 32px;
+}
+
+.extLink:hover {
+  text-decoration: underline;
+}
+
+.extLink:focus-visible {
+  outline: 2px solid var(--p-primary);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.vehicleCell {
+  min-width: 280px;
+  font-weight: 600;
+}
+
+.price {
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.eCard {
+  background: var(--p-surface);
+  border: 1px solid var(--p-border);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.eName {
+  font-weight: 700;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.debugBody {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@container panel (max-width: 640px) {
+  .picker > button {
+    flex: 1 1 100%;
+  }
+}

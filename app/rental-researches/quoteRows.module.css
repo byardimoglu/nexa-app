@@ -1,0 +1,509 @@
+/*
+ * Kiralama seçenekleri: düzenleyici (RentalQuoteRows) ve salt okunur tablo
+ * (RentalOptionsTable). Taslak: "Kiralama taslağı" panosundaki "Kiralama seçenekleri".
+ * Renkler panelUi'nin --p-* değişkenlerinden gelir; bileşen her zaman panel sayfası içindedir.
+ */
+
+/* ---------- Düzenleyici ---------- */
+
+.editor {
+  container-type: inline-size;
+  container-name: rentalrows;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.option {
+  border: 1px solid var(--p-border);
+  border-radius: 12px;
+  background: var(--p-surface);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.optionSelected {
+  border-color: var(--p-primary);
+  box-shadow: 0 0 0 1px var(--p-primary);
+  background: var(--q-selected-bg, #f1f5ff);
+}
+
+:global(:root[data-theme="dark"]) .optionSelected {
+  --q-selected-bg: rgba(77, 116, 240, 0.12);
+}
+
+.optionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 4px 8px 4px 4px;
+  border-bottom: 1px solid var(--p-border);
+}
+
+.pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.pick input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--p-primary);
+  cursor: pointer;
+}
+
+.pick input:focus-visible {
+  outline: 2px solid var(--p-primary);
+  outline-offset: 2px;
+}
+
+.pickTitle {
+  font-weight: 700;
+}
+
+.pickHint {
+  font-size: 13px;
+  color: var(--p-muted);
+}
+
+.recommended {
+  display: inline-flex;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--p-primary);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.headRight {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-left: auto;
+}
+
+.totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  font-size: 13px;
+  color: var(--p-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.totals strong {
+  color: var(--p-text);
+}
+
+.removeBtn {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--p-border-strong);
+  background: var(--p-surface);
+  color: var(--danger-ink, #b42318);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.removeBtn:hover:not(:disabled) {
+  background: var(--danger-bg, #fdecec);
+  border-color: var(--danger-border, #f5c2c0);
+}
+
+.removeBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.removeBtn:focus-visible,
+.companyBtn:focus-visible,
+.addBtn:focus-visible {
+  outline: 2px solid var(--p-primary);
+  outline-offset: 2px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 10px 12px;
+  padding: 12px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--p-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.span1 {
+  grid-column: span 1;
+}
+
+.span2 {
+  grid-column: span 2;
+}
+
+.span3 {
+  grid-column: span 3;
+}
+
+.span4 {
+  grid-column: span 4;
+}
+
+.spanAll {
+  grid-column: 1 / -1;
+}
+
+.control {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--p-border-strong);
+  border-radius: 8px;
+  background: var(--p-surface);
+  color: var(--p-text);
+  font: inherit;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.control:focus-visible {
+  outline: 2px solid var(--p-primary);
+  outline-offset: 1px;
+}
+
+.control:disabled {
+  opacity: 0.6;
+  background: var(--p-bg);
+}
+
+.control::placeholder {
+  color: var(--p-muted);
+}
+
+.vehicleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vehicleRow .control {
+  flex: 1;
+}
+
+.companyBtn {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--p-border-strong);
+  border-radius: 8px;
+  background: var(--p-surface);
+  color: var(--p-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.companyBtn:hover:not(:disabled) {
+  background: var(--p-hover);
+}
+
+.companyBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.companyText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.companyEmpty {
+  font-weight: 400;
+  color: var(--p-muted);
+}
+
+.companyIcon {
+  flex: none;
+  color: var(--p-muted);
+}
+
+.addBtn {
+  min-height: 48px;
+  border: 1.5px dashed var(--p-border-strong);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--p-link);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.addBtn:hover:not(:disabled) {
+  background: var(--p-hover);
+  border-color: var(--p-primary);
+}
+
+.addBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@container rentalrows (max-width: 720px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .span1,
+  .span2,
+  .span3 {
+    grid-column: span 1;
+  }
+
+  .span4,
+  .spanAll {
+    grid-column: 1 / -1;
+  }
+
+  /* Marka tek başına yarım satırda kalmasın (ardından gelen Araç tam satır). */
+  .fullNarrow {
+    grid-column: 1 / -1;
+  }
+
+  .headRight {
+    justify-content: flex-end;
+    padding-right: 4px;
+  }
+
+  .control,
+  .companyBtn {
+    height: 44px;
+    font-size: 16px;
+  }
+}
+
+/* ---------- Salt okunur tablo ---------- */
+
+.tableWrap {
+  border: 1px solid var(--p-border);
+  border-radius: 12px;
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  min-width: 960px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th {
+  padding: 10px 8px;
+  background: var(--p-head-bg, var(--p-bg));
+  color: var(--p-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  vertical-align: bottom;
+  border-bottom: 1px solid var(--p-border);
+}
+
+.table td {
+  padding: 12px 8px;
+  border-bottom: 1px solid var(--p-border);
+  vertical-align: top;
+}
+
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.table th:first-child,
+.table td:first-child {
+  padding-left: 14px;
+}
+
+.table th:last-child,
+.table td:last-child {
+  padding-right: 14px;
+}
+
+.rowSelected td {
+  background: var(--q-selected-bg, #f1f5ff);
+}
+
+:global(:root[data-theme="dark"]) .rowSelected td {
+  --q-selected-bg: rgba(77, 116, 240, 0.12);
+}
+
+.r {
+  text-align: right !important;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.stackEnd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.strong {
+  font-weight: 600;
+}
+
+/* Uzun firma ünvanları iki satırda kesilir; tamamı title'da. */
+.clamp2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.bold {
+  font-weight: 700;
+}
+
+.sub {
+  font-size: 12.5px;
+  color: var(--p-muted);
+}
+
+.scope {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--p-text-2);
+}
+
+.cards {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.card {
+  border: 1px solid var(--p-border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--p-surface);
+}
+
+.cardSelected {
+  border-color: var(--p-primary);
+  box-shadow: 0 0 0 1px var(--p-primary);
+  background: var(--q-selected-bg, #f1f5ff);
+}
+
+:global(:root[data-theme="dark"]) .cardSelected {
+  --q-selected-bg: rgba(77, 116, 240, 0.12);
+}
+
+.cardTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cardFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 13px;
+  color: var(--p-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.cardMoney {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--p-border);
+  font-variant-numeric: tabular-nums;
+}
+
+.big {
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.emptyText {
+  margin: 0;
+  padding: 24px 16px;
+  border: 1.5px dashed var(--p-border-strong);
+  border-radius: 12px;
+  text-align: center;
+  color: var(--p-muted);
+}
+
+@container panel (max-width: 640px) {
+  .tableWrap {
+    display: none;
+  }
+
+  .cards {
+    display: flex;
+  }
+}

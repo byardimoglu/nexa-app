@@ -1,0 +1,318 @@
+/*
+ * Eşli sütun grafiği. Renkler panelUi'nin --p-* jetonlarından gelir (açık/koyu).
+ * Seri renkleri: teklif/toplam/geçen yıl = gri (#9AA8BC, koyu #5B6B82); onay/gerçekleşen/bu yıl = ana mavi.
+ */
+
+.chart,
+.legend {
+  --chart-muted: #9aa8bc;
+  --chart-hover: #f1f5ff;
+}
+
+:global(:root[data-theme="dark"]) .chart,
+:global(:root[data-theme="dark"]) .legend {
+  --chart-muted: #5b6b82;
+  --chart-hover: rgba(157, 180, 255, 0.08);
+}
+
+.chart {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* ---------- Lejant ---------- */
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font-size: 13px;
+  color: var(--p-text-2);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.swatchMissing {
+  border: 1.5px dashed var(--chart-muted);
+  background: transparent;
+}
+
+/* ---------- Okuma satırı ---------- */
+
+.readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  min-height: 41px;
+  padding: 10px 12px;
+  background: var(--p-bg);
+  border-radius: 10px;
+  font-size: 13.5px;
+  color: var(--p-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.readout strong {
+  font-size: 14px;
+  color: var(--p-text);
+}
+
+/* ---------- Çizim alanı ---------- */
+
+.plot {
+  position: relative;
+  padding-left: var(--axis-w);
+}
+
+.grid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--top-h);
+  height: var(--plot-h);
+  pointer-events: none;
+}
+
+.gridLine {
+  position: absolute;
+  left: var(--axis-w);
+  right: 0;
+  height: 0;
+  border-top: 1px solid var(--p-hover);
+}
+
+.gridBase {
+  border-top-color: var(--p-border-strong);
+}
+
+.tick {
+  position: absolute;
+  right: calc(100% + 6px);
+  top: 0;
+  transform: translateY(-50%);
+  font-size: 11.5px;
+  line-height: 1;
+  color: var(--p-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.cols {
+  position: relative;
+  display: flex;
+  gap: 2px;
+}
+
+.col {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.col:hover,
+.col[aria-pressed="true"] {
+  background: var(--chart-hover);
+}
+
+.col:focus-visible {
+  outline: 2px solid var(--p-primary);
+  outline-offset: 1px;
+}
+
+.topLabel {
+  height: var(--top-h);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: var(--top-h);
+  text-align: center;
+  white-space: nowrap;
+  color: var(--p-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.bars {
+  height: var(--plot-h);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+}
+
+.bar,
+.missing {
+  flex: none;
+  width: min(var(--bar-w), calc(50% - 1px));
+  border-radius: 4px 4px 0 0;
+}
+
+.missing {
+  height: 28px;
+  border: 1.5px dashed var(--chart-muted);
+  border-bottom: 0;
+}
+
+.toneMuted {
+  background: var(--chart-muted);
+}
+
+.tonePrimary {
+  background: var(--p-primary);
+}
+
+.xLabel {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--p-muted);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.xStrong {
+  color: var(--p-text);
+  font-weight: 700;
+}
+
+.xYear {
+  position: relative;
+  z-index: 1;
+  min-height: 14px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--p-text-2);
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* ---------- Tablo görünümü ---------- */
+
+.details {
+  font-size: 13.5px;
+}
+
+.summary {
+  width: fit-content;
+  padding: 10px 0;
+  color: var(--p-link);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.summary:focus-visible {
+  outline: 2px solid var(--p-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.tableBox {
+  margin-top: 4px;
+  overflow-x: auto;
+  border: 1px solid var(--p-border);
+  border-radius: 10px;
+}
+
+.table {
+  min-width: 420px;
+  font-size: 13px;
+}
+
+.table th,
+.table td {
+  padding: 8px 12px;
+}
+
+.caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.table tbody .rowHead {
+  background: transparent;
+  color: var(--p-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.table .footCell {
+  background: var(--p-head-bg);
+  border-top: 1px solid var(--p-border-strong);
+  border-bottom: 0;
+  color: var(--p-text);
+  font-weight: 700;
+}
+
+/* ---------- Dar sayfa (mobil) ---------- */
+
+@container panel (max-width: 640px) {
+  .readout {
+    font-size: 13px;
+    padding: 9px 10px;
+  }
+
+  .tick {
+    font-size: 10.5px;
+  }
+
+  .xLabel {
+    font-size: 10.5px;
+  }
+
+  /* 12'den çok ayda her ikinci ay adı gizlenir (yıl başları hep görünür). */
+  .xMinor {
+    visibility: hidden;
+  }
+
+  .table {
+    min-width: 0;
+  }
+
+  .table th,
+  .table td {
+    padding: 8px;
+  }
+
+  .table thead th {
+    white-space: normal;
+  }
+
+  .xYear {
+    font-size: 10px;
+  }
+
+  /* Dar sütunda etiket sığmaz; değer okuma satırında ve tabloda kalır. */
+  .topLabel {
+    visibility: hidden;
+  }
+
+  .legend {
+    font-size: 12.5px;
+  }
+}

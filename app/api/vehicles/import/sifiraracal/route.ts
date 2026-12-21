@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { fetchHtml } from "@/lib/sifiraracal/fetch";
-import { parseBrandModelsPage } from "@/lib/sifiraracal/parse";
-import { ccToEngineVolume, extractEnginePowerHp, parseBrandPriceListPage } from "@/lib/sifiraracal/priceList";
+import { parseBrandNameFromPriceListPage, parseBrandPriceListPage } from "@/lib/sifiraracal/priceList";
+import { decodeHtmlEntities, normalizeKey } from "@/lib/sifiraracal/text";
 
 type ImportBody = {
   brandSlug: string;
@@ -33,8 +33,104 @@ function requireSyncKey(req: Request) {
   }
 }
 
+type ExistingVehicle = {
+  id: string;
+  fuel_type: string | null;
+  transmission: string | null;
+  engine_volume: string | null;
+  engine_power: string | null;
+};
+
+type ExistingIndex = {
+  /** brand|model|year|package */
+  byYear: Map<string, ExistingVehicle>;
+  /** brand|model|package -- the same trim filed under any model year */
+  anyYear: Map<string, ExistingVehicle>;
+};
+
+/**
+ * Identity of a vehicle: brand, model, package and optionally year, compared loosely.
+ *
+ * Loosely matters. Package names reach the table from several imports over time and
+ * differ in ways that mean nothing to a reader -- "Minib&#252;s" against "Minibüs",
+ * a doubled space, a stray capital. Comparing the raw strings makes those look like
+ * different cars and fills the vehicle list with duplicates of the same trim.
+ */
+function vehicleIdentity(args: {
+  brand: string;
+  model: string;
+  modelYear: number | null;
+  packageName: string;
+}): string {
+  const { brand, model, modelYear, packageName } = args;
+  return [
+    normalizeKey(decodeHtmlEntities(brand)),
+    normalizeKey(decodeHtmlEntities(model)),
+    modelYear === null ? "" : String(modelYear),
+    normalizeKey(decodeHtmlEntities(packageName)),
+  ].join("|");
+}
+
+/** Every vehicle we already hold for the brand, indexed for both lookups. */
+async function fetchExistingIndex(args: {
+  supabase: ReturnType<typeof createSupabaseClient>;
+  brand: string;
+  pageSize: number;
+  maxPages: number;
+}): Promise<ExistingIndex> {
+  const { supabase, brand, pageSize, maxPages } = args;
+  const index: ExistingIndex = { byYear: new Map(), anyYear: new Map() };
+
+  for (let page = 0; page < maxPages; page += 1) {
+    const from = page * pageSize;
+
+    const { data, error } = await supabase
+      .from("vehicles")
+      .select("id,brand,model,model_year,package_name,fuel_type,transmission,engine_volume,engine_power")
+      .eq("brand", brand)
+      .order("created_at", { ascending: true })
+      .range(from, from + pageSize - 1);
+
+    if (error) throw new Error(error.message);
+
+    const rows = (data ?? []) as Array<Record<string, unknown>>;
+    for (const r of rows) {
+      const modelYearRaw = Number(r.model_year);
+      const modelYear = Number.isFinite(modelYearRaw) ? modelYearRaw : null;
+
+      const parts = {
+        brand: String(r.brand ?? ""),
+        model: String(r.model ?? ""),
+        packageName: String(r.package_name ?? ""),
+      };
+
+      const vehicle: ExistingVehicle = {
+        id: String(r.id),
+        fuel_type: (r.fuel_type as string | null) ?? null,
+        transmission: (r.transmission as string | null) ?? null,
+        engine_volume: (r.engine_volume as string | null) ?? null,
+        engine_power: (r.engine_power as string | null) ?? null,
+      };
+
+      // Oldest row wins in both maps: it is the one other tables already point at.
+      if (modelYear !== null) {
+        const yearKey = vehicleIdentity({ ...parts, modelYear });
+        if (!index.byYear.has(yearKey)) index.byYear.set(yearKey, vehicle);
+      }
+
+      const anyKey = vehicleIdentity({ ...parts, modelYear: null });
+      if (!index.anyYear.has(anyKey)) index.anyYear.set(anyKey, vehicle);
+    }
+
+    if (rows.length < pageSize) break;
+  }
+
+  return index;
+}
+
 async function findOrCreateVehicleId(args: {
   supabase: ReturnType<typeof createSupabaseClient>;
+  existing: ExistingIndex;
   brand: string;
   model: string;
   modelYear: number;
@@ -45,9 +141,10 @@ async function findOrCreateVehicleId(args: {
   enginePower: string | null;
   createdAtIso: string;
   dryRun: boolean;
-}): Promise<{ id: string; created: boolean } | null> {
+}): Promise<{ id: string; created: boolean }> {
   const {
     supabase,
+    existing: index,
     brand,
     model,
     modelYear,
@@ -60,38 +157,33 @@ async function findOrCreateVehicleId(args: {
     dryRun,
   } = args;
 
-  // Best-effort de-dupe: treat (brand, model, model_year, package_name) as the identity.
-  // Fuel/trans/engine can be corrected over time.
-  const { data: existing, error: findErr } = await supabase
-    .from("vehicles")
-    .select("id,fuel_type,transmission,engine_volume,engine_power")
-    .eq("brand", brand)
-    .eq("model", model)
-    .eq("model_year", modelYear)
-    .eq("package_name", packageName)
-    .order("created_at", { ascending: true })
-    .limit(1);
+  const yearKey = vehicleIdentity({ brand, model, modelYear, packageName });
+  const anyYearKey = vehicleIdentity({ brand, model, modelYear: null, packageName });
 
-  if (findErr) throw new Error(findErr.message);
-  if (existing && existing.length) {
-    const id = String(existing[0]?.id);
+  // Fall back to any model year, because the price list stopped publishing one. Filing
+  // a trim we already carry under 2025 as a fresh 2026 row would just show the same car
+  // twice in the vehicle list, once with a stale price.
+  const existing = index.byYear.get(yearKey) ?? index.anyYear.get(anyYearKey);
 
+  if (existing) {
     // Keep attributes in sync (don’t create duplicates if they differ).
     const patch: Record<string, unknown> = {};
-    if (fuelType && fuelType !== String(existing[0]?.fuel_type ?? "")) patch.fuel_type = fuelType;
-    if (transmission && transmission !== String(existing[0]?.transmission ?? "")) patch.transmission = transmission;
-    if (engineVolume && engineVolume !== String(existing[0]?.engine_volume ?? "")) patch.engine_volume = engineVolume;
-    if (enginePower && enginePower !== String(existing[0]?.engine_power ?? "")) patch.engine_power = enginePower;
+    if (fuelType && fuelType !== (existing.fuel_type ?? "")) patch.fuel_type = fuelType;
+    if (transmission && transmission !== (existing.transmission ?? "")) patch.transmission = transmission;
+    if (engineVolume && engineVolume !== (existing.engine_volume ?? "")) patch.engine_volume = engineVolume;
+    if (enginePower && enginePower !== (existing.engine_power ?? "")) patch.engine_power = enginePower;
 
     if (!dryRun && Object.keys(patch).length) {
-      const { error: updErr } = await supabase.from("vehicles").update(patch).eq("id", id);
+      const { error: updErr } = await supabase.from("vehicles").update(patch).eq("id", existing.id);
       if (updErr) throw new Error(updErr.message);
     }
 
-    return { id, created: false };
+    return { id: existing.id, created: false };
   }
 
-  if (dryRun) return null;
+  // Counted as created even on a dry run, so a dry run can answer "how many new cars
+  // would this add?" -- the whole reason to run one.
+  if (dryRun) return { id: "", created: true };
 
   const insertRow: Record<string, unknown> = {
     brand,
@@ -112,9 +204,20 @@ async function findOrCreateVehicleId(args: {
     .single();
 
   if (insErr) throw new Error(insErr.message);
-  if (!inserted?.id) return null;
+  if (!inserted?.id) throw new Error(`Vehicle insert returned no id: ${brand} ${model} ${packageName}`);
 
-  return { id: String(inserted.id), created: true };
+  const created: ExistingVehicle = {
+    id: String(inserted.id),
+    fuel_type: fuelType || null,
+    transmission: transmission || null,
+    engine_volume: engineVolume,
+    engine_power: enginePower,
+  };
+  // So a second price list row for the same trim reuses this one instead of inserting again.
+  index.byYear.set(yearKey, created);
+  index.anyYear.set(anyYearKey, created);
+
+  return { id: created.id, created: true };
 }
 
 async function upsertVehiclePrice(args: {
@@ -184,20 +287,10 @@ export async function POST(req: Request) {
 
     const supabase = createSupabaseClient();
 
-    const brandModelsUrl = `https://www.sifiraracal.com/${brandSlug}-modelleri`;
     const brandPriceListUrl = `https://www.sifiraracal.com/${brandSlug}-fiyat-listesi`;
+    const brandPriceListHtml = await fetchHtml(brandPriceListUrl);
 
-    const [brandModelsHtml, brandPriceListHtml] = await Promise.all([
-      fetchHtml(brandModelsUrl),
-      fetchHtml(brandPriceListUrl),
-    ]);
-
-    const models = parseBrandModelsPage(brandModelsHtml);
-    const modelByUrlPath = new Map<string, { brand: string; model: string }>();
-    for (const m of models) {
-      modelByUrlPath.set(m.urlPath, { brand: m.brand, model: m.model });
-    }
-
+    const brandName = parseBrandNameFromPriceListPage(brandPriceListHtml) ?? brandSlug;
     const entriesAll = parseBrandPriceListPage(brandPriceListHtml);
 
     // Limit by model count and max variants per model.
@@ -206,7 +299,7 @@ export async function POST(req: Request) {
     const entries: typeof entriesAll = [];
 
     for (const e of entriesAll) {
-      const key = e.modelBasePath;
+      const key = e.model;
       if (!modelsPicked.has(key)) {
         if (modelsPicked.size >= maxModels) continue;
         modelsPicked.add(key);
@@ -223,30 +316,38 @@ export async function POST(req: Request) {
     let pricesUpdated = 0;
     let variantsTotal = 0;
 
-    const errors: Array<{ urlPath: string; error: string }> = [];
+    const errors: Array<{ variant: string; error: string }> = [];
 
     const nowIso = new Date().toISOString();
     const priceDate = nowIso.slice(0, 10);
 
     variantsTotal = entries.length;
 
+    const brand = brandName.toUpperCase();
+    const existing = await fetchExistingIndex({
+      supabase,
+      brand,
+      pageSize: 1000,
+      maxPages: 20,
+    });
+
     for (const e of entries) {
       try {
-        const info = modelByUrlPath.get(e.modelBasePath);
+        const model = e.model;
 
-        const brand = String((info?.brand || brandSlug) ?? brandSlug).toUpperCase();
-        const model = String(info?.model || "");
+        // The price list dropped its per-variant model year, so everything imported now
+        // is filed under the requested year (defaults to the current one).
+        const modelYear = year;
 
-        const modelYear = e.modelYear ?? year;
-
-        const engineVolume = ccToEngineVolume(e.engineCc);
-        const enginePower = extractEnginePowerHp(e.packageName);
+        const engineVolume = e.engineVolume;
+        const enginePower = e.enginePower;
 
         const fuelType = e.fuel || "";
         const transmission = e.transmission || "";
 
         const vehicleRef = await findOrCreateVehicleId({
           supabase,
+          existing,
           brand,
           model,
           modelYear,
@@ -259,8 +360,9 @@ export async function POST(req: Request) {
           dryRun,
         });
 
-        if (!vehicleRef) continue;
         if (vehicleRef.created) vehiclesCreated += 1;
+        // A dry run has no row to hang a price on.
+        if (!vehicleRef.id) continue;
 
         const upsertRes = await upsertVehiclePrice({
           supabase,
@@ -277,7 +379,7 @@ export async function POST(req: Request) {
         if (delayMs > 0) await sleep(delayMs);
       } catch (err) {
         errors.push({
-          urlPath: e.variantUrlPath,
+          variant: `${e.model} ${e.packageName}`.trim(),
           error: err instanceof Error ? err.message : "Unknown error",
         });
       }
@@ -287,9 +389,9 @@ export async function POST(req: Request) {
       ok: true,
       summary: {
         brandSlug,
-        brandModelsUrl,
+        brandName,
         brandPriceListUrl,
-        modelsFound: models.length,
+        modelsFound: new Set(entriesAll.map((e) => e.model)).size,
         modelsProcessed: modelsPicked.size,
         variantsTotal,
         vehiclesCreated,

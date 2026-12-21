@@ -1,0 +1,323 @@
+/* Özet sayfası. Taslak: "Özet" panosu. Renkler panelUi jetonlarından (--p-*). */
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: stretch;
+}
+
+.main {
+  flex: 999 1 560px;
+}
+
+.side {
+  flex: 1 1 300px;
+}
+
+.half {
+  flex: 1 1 420px;
+}
+
+/* ---------- Göstergeler ---------- */
+
+/* Yedi gösterge: geniş sayfada 4 + 3, dar sayfada iki sütun. */
+.kpiGrid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@container panel (max-width: 900px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container panel (max-width: 640px) {
+  .kpiGrid {
+    gap: 10px;
+  }
+
+  .kpiGrid > * {
+    padding: 12px 14px;
+  }
+
+  .kpiGrid .kpiNum {
+    font-size: 24px;
+  }
+}
+
+.kpiFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.delta {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.deltaUp {
+  background: var(--p-info-bg);
+  color: var(--p-info-fg);
+}
+
+.deltaDown {
+  background: var(--p-warn-bg);
+  color: var(--p-warn-fg);
+}
+
+.kpiAccent {
+  color: var(--p-info-fg);
+}
+
+/* ---------- Grafik bölümü ---------- */
+
+.chartHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.titleStack {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--p-border);
+}
+
+.fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fact dt {
+  font-size: 12.5px;
+  color: var(--p-muted);
+}
+
+.fact dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.fact dd span {
+  font-weight: 500;
+  color: var(--p-text-2);
+}
+
+/* ---------- Tekliften onaya ---------- */
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stageHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stageHead > :first-child {
+  font-weight: 600;
+}
+
+.stageHead > :last-child {
+  font-weight: 700;
+}
+
+.stageTrack {
+  height: 24px;
+  display: flex;
+}
+
+.stageBar {
+  height: 100%;
+  border-radius: 6px;
+}
+
+.stageMuted {
+  background: #9aa8bc;
+}
+
+.stagePrimary {
+  background: var(--p-primary);
+}
+
+:global(:root[data-theme="dark"]) .stageMuted {
+  background: #5b6b82;
+}
+
+.stageStats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--p-border);
+  font-variant-numeric: tabular-nums;
+}
+
+.stageStat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stageNum {
+  font-family: var(--font-space-grotesk), system-ui, sans-serif;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.stageText {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--p-muted);
+}
+
+/* ---------- Marka ve bayi listeleri ---------- */
+
+.barList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.brandRow {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) 76px;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.brandName {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track {
+  height: 10px;
+  display: flex;
+}
+
+.fill {
+  min-width: 3px;
+  height: 100%;
+  background: var(--p-primary);
+  border-radius: 0 4px 4px 0;
+}
+
+.brandValue {
+  text-align: right;
+  color: var(--p-text-2);
+  white-space: nowrap;
+}
+
+.dealerList {
+  display: flex;
+  flex-direction: column;
+}
+
+.dealer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--p-border);
+}
+
+.dealer:last-child {
+  padding-bottom: 0;
+}
+
+.dealerTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.dealerName {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dealerName > :first-child {
+  font-weight: 700;
+}
+
+.dealerNums {
+  flex: none;
+  text-align: right;
+  font-size: 13.5px;
+  color: var(--p-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.dealerNums strong {
+  color: var(--p-text);
+}
+
+.dealerBar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--p-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dealerBar > :last-child {
+  text-align: right;
+}
+
+.dealerTrack {
+  height: 8px;
+  display: flex;
+}
+
+@container panel (max-width: 640px) {
+  .brandRow {
+    grid-template-columns: 92px minmax(0, 1fr) 70px;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  .stageNum {
+    font-size: 20px;
+  }
+}
