@@ -403,6 +403,26 @@
   min-height: 72px;
 }
 
+/* Danışmanlık oranı kutusu: başında % işareti. */
+.rateBox {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.ratePrefix {
+  position: absolute;
+  left: 12px;
+  color: var(--p-muted);
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.rateInput.rateInput {
+  padding-left: 30px;
+  max-width: 140px;
+}
+
 .lockable:disabled {
   background: var(--p-bg);
   color: var(--p-muted);

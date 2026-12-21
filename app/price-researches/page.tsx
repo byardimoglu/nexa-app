@@ -25,6 +25,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { NO_ADVANTAGE_SHORT, formatTry, hasAdvantage } from "@/lib/format/try";
+import { DEFAULT_CONSULTANCY_RATE, formatConsultancyRate } from "@/lib/offers/calc";
 import { groupQuoteRows, sumGroupTotals } from "@/lib/offers/groups";
 import { normalizeForCompare } from "@/lib/text/normalize";
 import { getBrandLogoSrc } from "@/lib/vehicles/brandLogos";
@@ -793,7 +794,16 @@ export default function Page() {
 
             <div className={s.sheetBlock}>
               <h3 className={ui.h3}>Marka / model bazında sıralama</h3>
-              <VehicleQuoteGroups rows={quoteRows} vehicles={vehicles} dealers={dealers} />
+              <p className={ui.note}>
+                Danışmanlık oranı {formatConsultancyRate(DEFAULT_CONSULTANCY_RATE)} (ücret = avantaj × oran). Oranı
+                taslak ekranında değiştirebilirsiniz.
+              </p>
+              <VehicleQuoteGroups
+                rows={quoteRows}
+                vehicles={vehicles}
+                dealers={dealers}
+                consultancyRate={DEFAULT_CONSULTANCY_RATE}
+              />
             </div>
 
             <div className={s.sheetFoot}>

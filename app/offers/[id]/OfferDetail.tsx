@@ -8,6 +8,7 @@ import jsPDF from "jspdf";
 import BrandLogo from "@/app/_components/BrandLogo";
 import ui from "@/app/_components/panelUi.module.css";
 import { MODEL_YEAR_OPTIONS } from "@/app/_components/DealerQuoteRows";
+import { consultancyRateOf, formatConsultancyRate } from "@/lib/offers/calc";
 import { buildVehicleGroups, parseApprovedSelection, sumGroupTotals } from "@/lib/offers/groups";
 import {
   NO_ADVANTAGE_LONG,
@@ -84,7 +85,7 @@ function pickRowComparablePrice(row: DealerFormRow): number | null {
 }
 
 /** Groups the edited rows exactly the way the saved offer is grouped. */
-function groupFormRows(rows: DealerFormRow[]) {
+function groupFormRows(rows: DealerFormRow[], consultancyRate?: number) {
   return buildVehicleGroups(
     rows.map((row) => ({
       item: row,
@@ -94,6 +95,7 @@ function groupFormRows(rows: DealerFormRow[]) {
       referencePrice: parseTryCurrencyInput(row.reference_price),
       modelYear: row.model_year,
     })),
+    { consultancyRate },
   );
 }
 
@@ -821,8 +823,15 @@ export function OfferDetail(
     setApprovedSave({ status: "idle" });
   }, [state]);
 
+  // Teklif, taslaktan gelen kendi danışmanlık oranıyla hesaplanır (oransız eski teklifler %20).
+  const consultancyRate = state.status === "success" ? consultancyRateOf(state.data.offer) : undefined;
+  const rateText = formatConsultancyRate(consultancyRateOf(state.status === "success" ? state.data.offer : null));
+
   // Rows are grouped per vehicle: prices are only comparable inside one car.
-  const vehicleGroups = useMemo(() => groupFormRows(formRows ?? []), [formRows]);
+  const vehicleGroups = useMemo(
+    () => groupFormRows(formRows ?? [], consultancyRate),
+    [formRows, consultancyRate],
+  );
 
   const computed = useMemo(() => {
     if (state.status !== "success") return null;
@@ -1269,7 +1278,7 @@ export function OfferDetail(
     ? "elle girildi · KDV hariç"
     : isMultiVehicle
       ? "araç başına ayrı · KDV hariç"
-      : "%20 × avantaj · KDV hariç";
+      : `${rateText} × avantaj · KDV hariç`;
 
   function onDownloadPdf() {
     if (printMode === "modal") {
@@ -1412,10 +1421,12 @@ export function OfferDetail(
                 aria-pressed={!showFeeInput}
                 disabled={consultancyOverrideSave.status === "saving"}
                 onClick={onAutoFee}
-                title="Otomatik hesaba dön (%20 × avantaj)"
+                title={`Otomatik hesaba dön (${rateText} × avantaj)`}
               >
                 <span className={styles.optTitle}>Otomatik</span>
-                <span className={styles.optSub}>%20 × avantaj · {formatMoney(autoConsultancyTotal ?? null)}</span>
+                <span className={styles.optSub}>
+                  {rateText} × avantaj · {formatMoney(autoConsultancyTotal ?? null)}
+                </span>
               </button>
               <button
                 type="button"
@@ -2279,8 +2290,8 @@ export function OfferDetail(
 
           <p className={styles.howto}>
             <strong>Nasıl hesaplandı:</strong> Avantaj, her araç için referans fiyat ile en uygun bayi fiyatı
-            arasındaki farkın araç adediyle çarpımıdır. Danışmanlık ücreti bu avantajın %20&apos;sidir ve yalnızca
-            araştırma hizmetini kapsar. Referans fiyatın altında teklif bulunamayan araçlarda avantaj oluşmaz ve o
+            arasındaki farkın araç adediyle çarpımıdır. Danışmanlık ücreti bu avantaj üzerinden {rateText} oranında
+            hesaplanır ve yalnızca araştırma hizmetini kapsar. Referans fiyatın altında teklif bulunamayan araçlarda avantaj oluşmaz ve o
             araç için danışmanlık ücreti alınmaz. Tutarlar KDV hariçtir.
           </p>
 

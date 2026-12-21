@@ -28,6 +28,12 @@ import {
   hasAdvantage,
   parseTryCurrencyInput,
 } from "@/lib/format/try";
+import {
+  DEFAULT_CONSULTANCY_RATE,
+  consultancyRateOf,
+  formatConsultancyRate,
+  isValidConsultancyRate,
+} from "@/lib/offers/calc";
 import { buildVehicleGroups, sumGroupTotals } from "@/lib/offers/groups";
 import { normalizeForCompare } from "@/lib/text/normalize";
 import { fetchAllVehicles, type VehicleCatalogRow } from "@/lib/vehicles/fetchAll";
@@ -64,6 +70,18 @@ function formatDate(value: unknown): string {
   return d.toLocaleDateString("tr-TR");
 }
 
+/** "40" → 40, "37,5" → 37.5; boş ya da geçersizse null. */
+function parseRateInput(value: string): number | null {
+  const t = value.trim().replace(/^%/, "").replace(",", ".");
+  if (!t) return null;
+  const n = Number(t);
+  return isValidConsultancyRate(n) ? n : null;
+}
+
+function rateInputValue(rate: number): string {
+  return rate.toLocaleString("tr-TR", { maximumFractionDigits: 2, useGrouping: false });
+}
+
 /** Values stay the API's own; only the visible names are Turkish. */
 const STATUS_OPTIONS: Array<[string, string]> = [
   ["draft", "Taslak"],
@@ -96,6 +114,8 @@ export default function Page() {
   const [headerSelectedCustomer, setHeaderSelectedCustomer] = useState<Row | null>(null);
   const [headerNote, setHeaderNote] = useState("");
   const [headerStatus, setHeaderStatus] = useState("draft");
+  /** Danışmanlık oranı, yüzde; kutuda yazıldığı gibi tutulur ("37,5"). */
+  const [headerRate, setHeaderRate] = useState(rateInputValue(DEFAULT_CONSULTANCY_RATE));
   const [rows, setRows] = useState<DealerRowDraft[]>([]);
 
   const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
@@ -123,6 +143,7 @@ export default function Page() {
     setHeaderSelectedCustomer(json.customer ?? null);
     setHeaderNote(getString(json.research, "note"));
     setHeaderStatus(getString(json.research, "status") || "draft");
+    setHeaderRate(rateInputValue(consultancyRateOf(json.research)));
 
     const vehiclesById = new Map<string, Row>();
     for (const v of json.vehicles ?? []) {
@@ -168,6 +189,15 @@ export default function Page() {
 
   const locked = state.status === "success" ? state.data.locked : false;
 
+  // Veritabanında oran kolonu yoksa (scripts/sql/consultancy_rate.sql çalışmadıysa)
+  // oran gösterilir ama değiştirilemez.
+  const rateSupported = state.status === "success" && "consultancy_rate" in state.data.research;
+  const savedRate = state.status === "success" ? consultancyRateOf(state.data.research) : DEFAULT_CONSULTANCY_RATE;
+  const typedRate = parseRateInput(headerRate);
+  const rateInvalid = rateSupported && typedRate === null;
+  // Yazılırken geçersizse (boş, 120 gibi) hesap kayıtlı oranla devam eder.
+  const consultancyRate = rateSupported && typedRate !== null ? typedRate : savedRate;
+
   const totals = useMemo(() => {
     const groups = buildVehicleGroups(
       rows
@@ -184,9 +214,10 @@ export default function Page() {
             modelYear: row.model_year,
           };
         }),
+      { consultancyRate },
     );
     return { groups, ...sumGroupTotals(groups) };
-  }, [rows]);
+  }, [rows, consultancyRate]);
 
   const vehiclesById = useMemo(() => {
     const map = new Map<string, VehicleCatalogRow>();
@@ -217,6 +248,7 @@ export default function Page() {
 
   async function saveHeaderCore(): Promise<void> {
     if (!headerCustomerId.trim()) throw new Error("Müşteri seçin");
+    if (rateInvalid) throw new Error("Danışmanlık oranı 0 ile 100 arasında olmalı");
 
     const res = await fetch(`/api/price-researches/${id}`, {
       method: "PATCH",
@@ -225,6 +257,7 @@ export default function Page() {
         customer_id: headerCustomerId,
         note: headerNote || null,
         status: headerStatus,
+        ...(rateSupported && typedRate !== null ? { consultancy_rate: typedRate } : {}),
       }),
     });
 
@@ -403,6 +436,8 @@ export default function Page() {
   const totalAdvText = advantageOk ? formatTry(totals.totalAdvantage) : NO_ADVANTAGE_SHORT;
   const totalFeeText = advantageOk ? formatTry(totals.consultancyTotal ?? null) : "-";
   const totalNetText = advantageOk ? formatTry(totals.netTotalAdvantage ?? null) : "-";
+  const rateText = formatConsultancyRate(consultancyRate);
+  const rateDirty = rateSupported && typedRate !== null && typedRate !== savedRate;
 
   return (
     <main className={ui.page}>
@@ -512,7 +547,7 @@ export default function Page() {
         <div className={s.mainCol}>
           <section className={`${ui.section} ${s.fill}`} aria-labelledby="h-baslik">
             <h2 id="h-baslik" className={ui.h2}>
-              Müşteri ve not
+              Müşteri, ücret ve not
             </h2>
             <div className={s.headerGrid}>
               <div className={s.customerCell}>
@@ -543,6 +578,36 @@ export default function Page() {
                     <option value={headerStatus}>{researchStatusLabel(headerStatus)}</option>
                   )}
                 </select>
+              </label>
+
+              <label className={ui.fieldLabel}>
+                Danışmanlık oranı
+                <span className={s.rateBox}>
+                  <span className={s.ratePrefix} aria-hidden="true">
+                    %
+                  </span>
+                  <input
+                    className={`${ui.input} ${s.lockable} ${s.rateInput}`}
+                    inputMode="decimal"
+                    disabled={locked || !rateSupported}
+                    value={headerRate}
+                    onChange={(e) => setHeaderRate(e.target.value.replace(/[^\d.,]/g, "").slice(0, 6))}
+                    onBlur={() => {
+                      if (typedRate !== null) setHeaderRate(rateInputValue(typedRate));
+                    }}
+                    aria-invalid={rateInvalid || undefined}
+                    aria-describedby="rate-hint"
+                  />
+                </span>
+                <span id="rate-hint" className={rateInvalid ? ui.errorText : ui.sub}>
+                  {!rateSupported
+                    ? `Şu an ${rateText}. Değiştirmek için veritabanında scripts/sql/consultancy_rate.sql çalıştırılmalı.`
+                    : rateInvalid
+                      ? "0 ile 100 arasında bir oran yazın."
+                      : rateDirty
+                        ? `Kayıtlı oran ${formatConsultancyRate(savedRate)}; kaydedince ${rateText} olur.`
+                        : `Ücret = avantaj × ${rateText}. Yeni taslaklarda ${formatConsultancyRate(DEFAULT_CONSULTANCY_RATE)}.`}
+                </span>
               </label>
 
               <label className={`${ui.fieldLabel} ${ui.formWide} ${s.noteField}`}>
@@ -586,7 +651,7 @@ export default function Page() {
                 <span>{totalAdvText}</span>
               </div>
               <div className={s.sumRow}>
-                <span>Danışmanlık ücreti</span>
+                <span>Danışmanlık ücreti ({rateText})</span>
                 <span>{totalFeeText}</span>
               </div>
               <div className={`${s.sumRow} ${s.sumNet}`}>
@@ -594,7 +659,9 @@ export default function Page() {
                 <span className={s.sumNetValue}>{totalNetText}</span>
               </div>
             </div>
-            <span className={s.sumNote}>Adet, referans ya da bayi fiyatı değişince hemen yeniden hesaplanır.</span>
+            <span className={s.sumNote}>
+              Adet, referans, bayi fiyatı ya da danışmanlık oranı değişince hemen yeniden hesaplanır.
+            </span>
           </div>
         </aside>
       </div>
@@ -630,7 +697,12 @@ export default function Page() {
           </span>
         </div>
 
-        <VehicleQuoteGroups rows={rows} vehicles={vehiclesAll} dealers={dealersAll} />
+        <VehicleQuoteGroups
+          rows={rows}
+          vehicles={vehiclesAll}
+          dealers={dealersAll}
+          consultancyRate={consultancyRate}
+        />
       </section>
 
       <section id="onizleme" className={`${ui.section} ${s.anchor}`} aria-labelledby="h-onizleme">
@@ -639,8 +711,8 @@ export default function Page() {
             3 · Teklif önizleme
           </h2>
           <span className={ui.sectionSub}>
-            Her araç ayrı hesaplanır: avantaj = (referans − en uygun bayi fiyatı) × adet; danışmanlık avantajın
-            %20&apos;si. Referans fiyat yoksa en yüksek bayi fiyatı esas alınır.
+            Her araç ayrı hesaplanır: avantaj = (referans − en uygun bayi fiyatı) × adet; danışmanlık ücreti =
+            avantaj × {rateText}. Referans fiyat yoksa en yüksek bayi fiyatı esas alınır.
           </span>
         </div>
 
@@ -657,7 +729,7 @@ export default function Page() {
                     <th scope="col" className={ui.right} style={{ width: "7%" }}>Adet</th>
                     <th scope="col" className={ui.right} style={{ width: "13%" }}>En uygun fiyat</th>
                     <th scope="col" className={ui.right} style={{ width: "14%" }}>Toplam avantaj</th>
-                    <th scope="col" className={ui.right} style={{ width: "12%" }}>Danışmanlık</th>
+                    <th scope="col" className={ui.right} style={{ width: "12%" }}>Danışmanlık ({rateText})</th>
                     <th scope="col" className={ui.right} style={{ width: "13%" }}>Net avantaj</th>
                   </tr>
                 </thead>

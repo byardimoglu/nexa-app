@@ -1,5 +1,6 @@
 import type { createSupabaseClient } from "@/lib/supabase/client";
 
+import { consultancyRateOf } from "./calc";
 import {
   buildVehicleGroups,
   comparableQuotePrice,
@@ -50,6 +51,17 @@ export function isMissingApprovedVehiclesColumn(message: string): boolean {
 
 export function approvedVehiclesMigrationMessage(): string {
   return "Veritabanı güncellemesi gerekli: offers tablosuna araç bazlı onay kolonları eklenmeli. Supabase SQL Editor'da scripts/sql/offers_approved_vehicles.sql çalıştırın ve 30-60sn sonra tekrar deneyin.";
+}
+
+/** consultancy_rate kolonu henüz eklenmemiş mi? (scripts/sql/consultancy_rate.sql) */
+export function isMissingConsultancyRateColumn(message: string): boolean {
+  const m = (message || "").toLowerCase();
+  if (!m.includes("consultancy_rate")) return false;
+  return m.includes("could not find") || m.includes("does not exist") || m.includes("schema cache");
+}
+
+export function consultancyRateMigrationMessage(): string {
+  return "Veritabanı güncellemesi gerekli: danışmanlık oranı kolonu eklenmeli. Supabase SQL Editor'da scripts/sql/consultancy_rate.sql çalıştırın ve 30-60sn sonra tekrar deneyin.";
 }
 
 export function rowVehicleMigrationMessage(): string {
@@ -112,6 +124,9 @@ export async function recomputeOfferAggregates(
         (canInheritHeader ? getNumber(offer, "customer_price") : null),
       modelYear: toNumberOrNull(row.model_year),
     })),
+    // Teklif, taslaktan gelen kendi oranıyla hesaplanır; oranı olmayan eski
+    // teklifler %20'de kalır.
+    { consultancyRate: consultancyRateOf(offer) },
   );
 
   const override = getNumber(offer, "consultancy_total_override");

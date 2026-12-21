@@ -109,8 +109,10 @@ export default function VehicleQuoteGroups(props: {
   rows: DealerRowDraft[];
   vehicles: VehicleCatalogRow[];
   dealers: DealerCatalogRow[];
+  /** Taslağın danışmanlık oranı (yüzde). Verilmezse yeni taslak varsayılanı. */
+  consultancyRate?: number;
 }) {
-  const { rows, vehicles, dealers } = props;
+  const { rows, vehicles, dealers, consultancyRate } = props;
 
   const vehiclesById = useMemo(() => {
     const map = new Map<string, VehicleCatalogRow>();
@@ -141,8 +143,9 @@ export default function VehicleQuoteGroups(props: {
               modelYear: row.model_year,
             };
           }),
+        { consultancyRate },
       ),
-    [rows],
+    [rows, consultancyRate],
   );
 
   const cashRanking = useMemo(() => rankVehicleGroupsByPrice(groups, cashPriceOf), [groups]);

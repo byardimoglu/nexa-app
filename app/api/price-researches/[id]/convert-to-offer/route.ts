@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 
+import { consultancyRateOf } from "@/lib/offers/calc";
 import { groupQuoteRows, sumGroupTotals } from "@/lib/offers/groups";
 import {
+  isMissingConsultancyRateColumn,
   isMissingRowVehicleColumn,
   markCheapestPerVehicle,
   recomputeOfferAggregates,
@@ -147,7 +149,10 @@ export async function POST(
 
     const quotes = (quotesRes.data ?? []) as QuoteRow[];
     const headerVehicleId = getString(research, "vehicle_id");
-    const groups = groupQuoteRows(quotes, headerVehicleId);
+    // Teklif, taslakta belirlenen danışmanlık oranını taşır.
+    const consultancyRate = consultancyRateOf(research);
+    const hasRateColumn = "consultancy_rate" in research;
+    const groups = groupQuoteRows(quotes, headerVehicleId, consultancyRate);
     const totals = sumGroupTotals(groups);
 
     if (typeof totals.minDealerPrice !== "number" && typeof totals.referencePrice !== "number") {
@@ -191,12 +196,20 @@ export async function POST(
 
       source_research_id: researchId,
     };
+    if (hasRateColumn) offerInsertPayload.consultancy_rate = consultancyRate;
 
-    const offerInsertRes = await supabase
+    let offerInsertRes = await supabase
       .from("offers")
       .insert(offerInsertPayload)
       .select("*")
       .single();
+
+    // offers tablosuna oran kolonu henüz eklenmediyse çevirme bloke olmasın:
+    // oransız yazılan teklif eski kuralla (%20) hesaplanır.
+    if (offerInsertRes.error && isMissingConsultancyRateColumn(offerInsertRes.error.message)) {
+      delete offerInsertPayload.consultancy_rate;
+      offerInsertRes = await supabase.from("offers").insert(offerInsertPayload).select("*").single();
+    }
 
     if (offerInsertRes.error) {
       return NextResponse.json(

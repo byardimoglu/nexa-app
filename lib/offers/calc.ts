@@ -1,9 +1,41 @@
+/** Yeni taslak ve tekliflerde danışmanlık ücreti: avantajın %40'ı. */
+export const DEFAULT_CONSULTANCY_RATE = 40;
+
+/**
+ * Oran kaydı olmayan eski taslak ve teklifler %20 ile hesaplanmıştı; değerleri
+ * değişmesin diye oranı okunamayan kayıt bu oranla hesaplanır.
+ */
+export const LEGACY_CONSULTANCY_RATE = 20;
+
+/** 0-100 arası yüzde mi? (37,5 gibi küsuratlı oran da geçerli.) */
+export function isValidConsultancyRate(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100;
+}
+
+/**
+ * Bir taslağın / teklifin kayıtlı danışmanlık oranı (yüzde). Kolon yoksa ya da
+ * boşsa eski kural (%20) geçerlidir.
+ */
+export function consultancyRateOf(row: unknown): number {
+  if (!row || typeof row !== "object") return LEGACY_CONSULTANCY_RATE;
+  const raw = (row as Record<string, unknown>).consultancy_rate;
+  const n = typeof raw === "string" && raw.trim() ? Number(raw) : raw;
+  return isValidConsultancyRate(n) ? n : LEGACY_CONSULTANCY_RATE;
+}
+
+/** "%40", "%37,5" */
+export function formatConsultancyRate(rate: number): string {
+  return `%${rate.toLocaleString("tr-TR", { maximumFractionDigits: 2 })}`;
+}
+
 export type OfferCalcInput = {
   vehicleCount?: number | null;
   referencePrice?: number | null;
   customerPrice?: number | null;
   dealerPrices?: Array<number | null | undefined>;
   consultancyTotalOverride?: number | null;
+  /** Danışmanlık oranı, yüzde (40 = avantajın %40'ı). Verilmezse DEFAULT_CONSULTANCY_RATE. */
+  consultancyRate?: number | null;
 };
 
 export type OfferCalcResult = {
@@ -28,6 +60,9 @@ export function calcOffer(input: OfferCalcInput): OfferCalcResult {
     typeof input.consultancyTotalOverride === "number" && Number.isFinite(input.consultancyTotalOverride)
       ? Math.max(0, Math.round(input.consultancyTotalOverride))
       : undefined;
+  const rate = isValidConsultancyRate(input.consultancyRate)
+    ? input.consultancyRate / 100
+    : DEFAULT_CONSULTANCY_RATE / 100;
   const prices = (input.dealerPrices ?? [])
     .filter((p): p is number => typeof p === "number" && Number.isFinite(p));
 
@@ -57,17 +92,17 @@ export function calcOffer(input: OfferCalcInput): OfferCalcResult {
   const consultancyPerVehicle = (() => {
     if (typeof minDealerPrice !== "number" || typeof maxDealerPrice !== "number") return undefined;
 
-    // Rule:
-    // - If reference price exists (explicit or customer price), consultancy = 20% of (reference - min).
-    // - If reference price does not exist, consultancy = 20% of (max - min).
+    // Rule (rate = the draft's / offer's own consultancy rate):
+    // - If reference price exists (explicit or customer price), consultancy = rate × (reference - min).
+    // - If reference price does not exist, consultancy = rate × (max - min).
     // Ücret hiçbir koşulda negatif olamaz: referans fiyat en uygun bayi
     // fiyatının altındaysa avantaj yoktur, dolayısıyla ücret de sıfırdır.
     if (!hasReferencePrice) {
-      return Math.max(0, Math.round((maxDealerPrice - minDealerPrice) * 0.2));
+      return Math.max(0, Math.round((maxDealerPrice - minDealerPrice) * rate));
     }
 
     if (typeof referencePrice !== "number") return undefined;
-    return Math.max(0, Math.round((referencePrice - minDealerPrice) * 0.2));
+    return Math.max(0, Math.round((referencePrice - minDealerPrice) * rate));
   })();
 
   const consultancyTotal =

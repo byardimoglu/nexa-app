@@ -52,6 +52,8 @@ export type VehicleGroup<T> = {
   maxPrice?: number;
   /** The cheapest priced row, when the group has any price at all. */
   best?: GroupedItem<T>;
+  /** Danışmanlık oranı (yüzde) — gruptaki bütün hesaplar bu oranla yapılır. */
+  consultancyRate?: number;
   calc: OfferCalcResult;
 };
 
@@ -119,7 +121,12 @@ export function quoteVehicleKey(row: unknown, fallbackVehicleId = ""): string {
  * are expected to be identical there; the largest value wins so a row left
  * blank never silently lowers the whole group.
  */
-export function buildVehicleGroups<T>(inputs: Array<GroupItem<T>>): Array<VehicleGroup<T>> {
+export function buildVehicleGroups<T>(
+  inputs: Array<GroupItem<T>>,
+  options: { consultancyRate?: number | null } = {},
+): Array<VehicleGroup<T>> {
+  const consultancyRate =
+    typeof options.consultancyRate === "number" ? options.consultancyRate : undefined;
   const order: string[] = [];
   const byVehicle = new Map<string, Array<GroupItem<T>>>();
 
@@ -190,10 +197,12 @@ export function buildVehicleGroups<T>(inputs: Array<GroupItem<T>>): Array<Vehicl
       minPrice: prices.length ? Math.min(...prices) : undefined,
       maxPrice: prices.length ? Math.max(...prices) : undefined,
       best: items.find((i) => i.isBest),
+      consultancyRate,
       calc: calcOffer({
         vehicleCount,
         customerPrice: referencePrice,
         dealerPrices: prices,
+        consultancyRate,
       }),
       groupIndex,
     };
@@ -252,6 +261,7 @@ export function rankVehicleGroupsByPrice<T>(
       vehicleCount: group.vehicleCount,
       customerPrice: group.referencePrice,
       dealerPrices: prices,
+      consultancyRate: group.consultancyRate,
     });
     return { group, best, calc, index };
   });
@@ -455,6 +465,7 @@ export function sumApprovedTotals<T>(
 export function groupQuoteRows<T extends Record<string, unknown>>(
   rows: T[],
   fallbackVehicleId = "",
+  consultancyRate?: number | null,
 ): Array<VehicleGroup<T>> {
   return buildVehicleGroups(
     rows.map((row) => ({
@@ -465,5 +476,6 @@ export function groupQuoteRows<T extends Record<string, unknown>>(
       referencePrice: toNumberOrNull(row.reference_price),
       modelYear: toNumberOrNull(row.model_year),
     })),
+    { consultancyRate },
   );
 }

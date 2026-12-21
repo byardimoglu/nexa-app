@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 
-import { fetchRowVehicles } from "@/lib/offers/server";
+import { isValidConsultancyRate } from "@/lib/offers/calc";
+import {
+  consultancyRateMigrationMessage,
+  fetchRowVehicles,
+  isMissingConsultancyRateColumn,
+} from "@/lib/offers/server";
 import { createSupabaseClient } from "@/lib/supabase/client";
 
 function getString(row: unknown, key: string): string {
@@ -235,6 +240,18 @@ export async function PATCH(
   if (typeof modelYear === "number") updatePayload.model_year = Math.trunc(modelYear);
   if ((body as any).model_year === null) updatePayload.model_year = null;
 
+  // Danışmanlık oranı yüzde olarak tutulur (40 = avantajın %40'ı).
+  if (body.consultancy_rate !== undefined) {
+    const rate = toNumber(body.consultancy_rate);
+    if (rate === undefined || !isValidConsultancyRate(rate)) {
+      return NextResponse.json(
+        { ok: false, error: "Danışmanlık oranı 0 ile 100 arasında olmalı", latencyMs: Date.now() - startedAt },
+        { status: 400 },
+      );
+    }
+    updatePayload.consultancy_rate = Math.round(rate * 100) / 100;
+  }
+
   if (typeof body.note === "string") updatePayload.note = body.note.trim();
   if (body.note === null) updatePayload.note = null;
 
@@ -265,10 +282,12 @@ export async function PATCH(
 
   if (updateRes.error) {
     const msg = updateRes.error.message;
-    return NextResponse.json(
-      { ok: false, error: isMissingResearchSchema(msg) ? migrationMessage() : msg, latencyMs: Date.now() - startedAt },
-      { status: 500 },
-    );
+    const error = isMissingConsultancyRateColumn(msg)
+      ? consultancyRateMigrationMessage()
+      : isMissingResearchSchema(msg)
+        ? migrationMessage()
+        : msg;
+    return NextResponse.json({ ok: false, error, latencyMs: Date.now() - startedAt }, { status: 500 });
   }
 
   return NextResponse.json({ ok: true, research: updateRes.data ?? existingRes.data, latencyMs: Date.now() - startedAt });
