@@ -1,7 +1,8 @@
 // ÖTV hesap motoru için kendi kendini doğrulama testi.
 // Çalıştırma: npm run otv:test   (Node 22.18+; .ts dosyalarını doğrudan çalıştırır)
 //
-// Karar 10115'teki her dilim sınırını ve bilinen araç örneklerini sınar. Kural dosyası
+// Karar 10115'teki her dilim sınırını, (II) sayılı listenin ticari satırlarını ve bilinen araç
+// örneklerini sınar. Kural dosyası
 // (db/otv_rules.json) değiştirildiğinde bu test de güncellenmelidir.
 
 import assert from "node:assert/strict";
@@ -152,6 +153,29 @@ check("Plug-in 1798 cc, kW bilinmiyor, matrah 1.300.000 → sınırın üstü %8
   assert.equal(r.upperRisk, false);
 });
 
+// 4d) Ticari sınıflar: (II) sayılı listenin sabit oranlı satırları.
+for (const [kw, rate] of [[85, 0.1], [86, 0.52], [120, 0.52], [121, 0.75]]) {
+  check(`Elektrikli camlı van ${kw} kW → %${pct(rate)}`, () => {
+    const r = calc({ engineType: "EV", vehicleClass: "CREW_VAN", engineCc: null, electricPower: kw, totalPrice: 3_000_000 });
+    assert.equal(r.detectedOtvRate, rate);
+  });
+}
+check("Elektrikli camlı van, kW yok → belirsiz", () => {
+  const r = calc({ engineType: "EV", vehicleClass: "CREW_VAN", engineCc: null, electricPower: null, totalPrice: 3_000_000 });
+  assert.equal(r.status, "UNKNOWN");
+});
+for (const [cc, rate] of [[2993, 0.1], [3000, 0.1], [3001, 0.52], [4000, 0.52], [4001, 0.75]]) {
+  check(`Camlı van ${cc} cm³ → %${pct(rate)}`, () => {
+    const r = calc({ engineType: "ICE", vehicleClass: "CREW_VAN", engineCc: cc, electricPower: null, totalPrice: 3_000_000 });
+    assert.equal(r.detectedOtvRate, rate);
+  });
+}
+check("Ticari sabit oranlı sınıfta dilim komşusu yok", () => {
+  const r = calc({ engineType: "ICE", vehicleClass: "MULTIPURPOSE", engineCc: 1499, electricPower: null, totalPrice: 2_000_000 });
+  assert.equal(r.nextBracketLimit, null);
+  assert.equal(r.previousBracketLimit, null);
+});
+
 // 5) Gerçek araç kayıtları: tespit + hesap birlikte.
 const vehicles = [
   {
@@ -264,51 +288,67 @@ const vehicles = [
     f: { brand: "RENAULT", model: "Kangoo Van", packageName: "L2 Equilibre 1.5 Blue dCi EDC 115 bg", fuelType: "Dizel", engineVolume: "1.5" },
     price: 1_700_000,
     expect: (r) => {
-      assert.equal(r.groupId, "commercial-panel-van");
-      assert.ok(r.assumptions.length > 0, "doğrulanmamış ticari oran işaretlenmeli");
+      assert.equal(r.groupId, "panel-van");
+      assert.equal(r.detectedOtvRate, 0.04);
+      assert.ok(r.assumptions.some((a) => a.includes("620 kg")), "istiap haddi varsayımı yazılmalı");
     },
   },
   {
     name: "Toyota Proace Max L4H2 15m³ → panel van (adında 'van' yok)",
     f: { brand: "TOYOTA", model: "Proace Max", packageName: "L4H2 15m³ 2.2 D 140 HP M/T 4.25T", fuelType: "Dizel", engineVolume: "2.2" },
     price: 2_121_000,
-    expect: (r) => assert.equal(r.groupId, "commercial-panel-van"),
+    expect: (r) => assert.equal(r.groupId, "panel-van"),
   },
   {
     name: "Ford Transit Courier 2.9m3 → panel van",
     f: { brand: "FORD", model: "Transit Courier", packageName: "Trend 1.5L EcoBlue 100PS 2.9m3 6 İleri Manuel", fuelType: "Dizel", engineVolume: "1.5" },
     price: 1_300_000,
-    expect: (r) => assert.equal(r.groupId, "commercial-panel-van"),
+    expect: (r) => assert.equal(r.groupId, "panel-van"),
   },
   {
-    name: "Citroen Jumper 15M³ Okul → camlı (yolcu) ticari",
+    name: "Citroen Jumper 15M³ Okul, koltuk sayısı yok → belirsiz (minibüs %9 mu midibüs %4 mü)",
     f: { brand: "CITROEN", model: "Jumper", packageName: "4.2T (15M³) Okul 2.2 BlueHDi 140 HP - 6 İleri Manuel", fuelType: "Dizel", engineVolume: "2.2" },
     price: 2_500_000,
-    expect: (r) => assert.equal(r.groupId, "commercial-passenger"),
+    expect: (r) => {
+      assert.equal(r.status, "UNKNOWN");
+      assert.match(r.unknownReason, /Koltuk sayısı/);
+    },
   },
   {
-    name: "Peugeot Boxer Minib&#252;s (16+1) → HTML kodu çözülür, camlı ticari",
+    name: "Peugeot Boxer Minib&#252;s (16+1) → HTML kodu çözülür, sürücü dahil 17 kişi: midibüs %4",
     f: { brand: "PEUGEOT", model: "Boxer Minib&#252;s", packageName: "Personel (16+1) 2.2 BlueHDi 140hp MT6 S&S", fuelType: "Dizel", engineVolume: "2.2" },
     price: 2_500_000,
-    expect: (r) => assert.equal(r.groupId, "commercial-passenger"),
+    expect: (r) => {
+      assert.equal(r.groupId, "midibus");
+      assert.equal(r.detectedOtvRate, 0.04);
+    },
   },
   {
-    name: "Mercedes eSprinter Panelvan, Okul 14+1 → camlı (yolcu) ticari",
+    name: "Mercedes eSprinter Panelvan, Okul 14+1 → sürücü dahil 15 kişi: minibüs %9 (adında panelvan geçse de)",
     f: { brand: "MERCEDES", model: "eSprinter Panelvan", packageName: "Okul 14+1", fuelType: "Elektrik", enginePower: null },
     price: 4_000_000,
-    expect: (r) => assert.equal(r.groupId, "commercial-passenger"),
+    expect: (r) => {
+      assert.equal(r.groupId, "minibus");
+      assert.equal(r.detectedOtvRate, 0.09);
+    },
   },
   {
-    name: "Ford Transit Van, Camlı Van 1+1 → camlı ticari",
+    name: "Ford Transit Van, Camlı Van 1+1 → 87.04 yan pencereli, ≤3000 cm³: %10",
     f: { brand: "FORD", model: "Yeni Transit Van", packageName: "Deluxe Camlı Van (Jumbo Şasi, 1+1), 440E, Camlı Van, 2.0L EcoBlue Upgrade 165PS", fuelType: "Dizel", engineVolume: "2.0" },
     price: 2_800_000,
-    expect: (r) => assert.equal(r.groupId, "commercial-passenger"),
+    expect: (r) => {
+      assert.equal(r.groupId, "crew-van-3000");
+      assert.equal(r.detectedOtvRate, 0.1);
+    },
   },
   {
-    name: "VW Caravelle (8+1) → binek (9 koltuk minibüs değildir)",
+    name: "VW Caravelle (8+1) → 87.03 sürücü dahil 9 kişilik, ≤3200 cm³: %15",
     f: { brand: "VOLKSWAGEN", model: "Caravelle", packageName: "Life 2.0 TDI (8+1) Uzun Şasi 150 PS Otomatik", fuelType: "Dizel", engineVolume: "2.0" },
-    price: 4_000_000,
-    expect: (r) => assert.equal(r.groupId, "ice-2000"),
+    price: 3_055_000,
+    expect: (r) => {
+      assert.equal(r.groupId, "nine-seater");
+      assert.equal(r.detectedOtvRate, 0.15);
+    },
   },
   {
     name: "Peugeot E-3008 157 kW, motor gücü alanında \"210 kW\" (beygir) → paket adı esas, ≤160 kW",
@@ -342,16 +382,139 @@ const vehicles = [
     expect: (r) => assert.equal(r.groupId, "ice-1600"),
   },
   {
-    name: "Renault Kangoo Multix → camlı van",
+    name: "Renault Kangoo Multix → kombi (87.03 çok amaçlı) %15",
     f: { brand: "RENAULT", model: "Kangoo Multix", packageName: "Equilibre 1.5 Blue dCi", fuelType: "Dizel", engineVolume: "1.5" },
     price: 1_600_000,
-    expect: (r) => assert.equal(r.groupId, "commercial-passenger"),
+    expect: (r) => {
+      assert.equal(r.groupId, "multipurpose-2000");
+      assert.equal(r.detectedOtvRate, 0.15);
+    },
   },
   {
-    name: "Toyota Hilux → kamyonet, kural tanımlı değil",
+    name: "Toyota Proace City Passion X-Pack 1.5 D (2.485.500) → kombi %15, matrah 1.801.087 (binek %80 değil)",
+    f: { brand: "TOYOTA", model: "Proace City", packageName: "Passion X-Pack 1.5 D 130 HP A/T", fuelType: "Dizel", engineVolume: "1.5", enginePower: "130 HP" },
+    price: 2_485_500,
+    expect: (r) => {
+      assert.equal(r.groupId, "multipurpose-2000");
+      assert.equal(r.detectedOtvRate, 0.15);
+      assert.ok(Math.abs(r.calculatedMatrah - 2_485_500 / 1.15 / 1.2) < 0.01, `matrah ${r.calculatedMatrah}`);
+      assert.ok(r.assumptions.some((a) => a.includes("Kombi gövdeli")));
+    },
+  },
+  {
+    name: "Toyota Proace City Cargo → panel van %4",
+    f: { brand: "TOYOTA", model: "Proace City Cargo", packageName: "Vision 1.5 D 100 HP 6 M/T", fuelType: "Dizel", engineVolume: "1.5" },
+    price: 1_518_000,
+    expect: (r) => assert.equal(r.groupId, "panel-van"),
+  },
+  {
+    name: "Toyota Proace Verso, koltuk düzeni yazmıyor → 9 kişilik varsayımı, %15",
+    f: { brand: "TOYOTA", model: "Proace Verso", packageName: "Passion 2.0 D 180 HP A/T", fuelType: "Dizel", engineVolume: "2.0" },
+    price: 2_211_000,
+    expect: (r) => {
+      assert.equal(r.groupId, "nine-seater");
+      assert.ok(r.assumptions.some((a) => a.includes("8+1")));
+    },
+  },
+  {
+    name: "9 kişilik ama 3200 cm³ üstü → binek oranı",
+    f: { brand: "X", model: "Van", packageName: "Lounge 8+1 3.5 V6", fuelType: "Benzin", engineVolume: "3.5" },
+    price: 9_000_000,
+    expect: (r) => assert.equal(r.groupId, "ice-2000-plus"),
+  },
+  {
+    name: "VW Multivan (6+1) → binek (7 kişilik)",
+    f: { brand: "VOLKSWAGEN", model: "Multivan", packageName: "Style 1.5 TSI eHybrid (6+1) Uzun Şasi 245 PS DSG 4Motion", fuelType: "Benzin", engineVolume: "1.5" },
+    price: 8_012_000,
+    expect: (r) => assert.equal(r.groupId, "phev-1600"),
+  },
+  {
+    name: "Subaru Forester e-BOXER → binek (Peugeot Boxer sanılmaz)",
+    f: { brand: "SUBARU", model: "Forester", packageName: "Fun 2.0i e-BOXER", fuelType: "Benzin", engineVolume: "2.0" },
+    price: 4_719_900,
+    expect: (r) => assert.equal(r.groupId, "ice-2000"),
+  },
+  {
+    name: "Binek paket adında \"servis\" geçmesi minibüs yapmaz",
+    f: { brand: "RENAULT", model: "Clio", packageName: "Techno 1.0 TCe 90 bg 3 yıl servis bakım", fuelType: "Benzin", engineVolume: "1.0" },
+    price: 1_500_000,
+    expect: (r) => assert.equal(r.groupId, "ice-1400"),
+  },
+  {
+    name: "Ford Transit Minibüs 14+1 → minibüs %9; 16+1 → midibüs %4",
+    f: { brand: "FORD", model: "Yeni Transit Minibüs", packageName: "Deluxe Minibüs (Uzun Şasi, 14+1), 410L, 14+1, 2.0L EcoBlue 165PS", fuelType: "Dizel", engineVolume: "2.0" },
+    price: 2_880_900,
+    expect: (r) => {
+      assert.equal(r.groupId, "minibus");
+      const r16 = calc({ ...detectOtvVehicle({ brand: "FORD", model: "Yeni Transit Minibüs", packageName: "Deluxe Minibüs (Jumbo Şasi, 16+1), 440E, 16+1, 2.0L", fuelType: "Dizel", engineVolume: "2.0" }), totalPrice: 3_000_000 });
+      assert.equal(r16.groupId, "midibus");
+    },
+  },
+  {
+    name: "Sürücü dahil 26 kişi → otobüs %1",
+    f: { brand: "MERCEDES", model: "Sprinter Okul", packageName: "Okul 25+1", fuelType: "Dizel", engineVolume: "2.1" },
+    price: 6_000_000,
+    expect: (r) => assert.equal(r.groupId, "bus"),
+  },
+  {
+    name: "Ford Transit Van, Çift Kabin Van 5+1 7.2m3 → 87.04 ikinci sıra koltuklu: %10",
+    f: { brand: "FORD", model: "Yeni Transit Van", packageName: "Trend Çift Kabin Van (Uzun Şasi), 350L, 5+1, 7.2m3, 2.0L EcoBlue Upgrade 165PS", fuelType: "Dizel", engineVolume: "2.0" },
+    price: 2_646_900,
+    expect: (r) => assert.equal(r.groupId, "crew-van-3000"),
+  },
+  {
+    name: "Opel Vivaro City Van, hacim alanında 3.8, paket adında 2.0 → paket adı esas, %10 (%52 değil)",
+    f: { brand: "OPEL", model: "Vivaro City Van", packageName: "Ultimate XL 2.0 145 HP Dizel MT6", fuelType: "Dizel", engineVolume: "3.8" },
+    price: 1_926_000,
+    expect: (r) => {
+      assert.equal(r.groupId, "crew-van-3000");
+      assert.ok(r.assumptions.some((a) => a.includes("paket adı esas")));
+    },
+  },
+  {
+    name: "Ford Transit Kamyonet Tek Kabin → %4",
+    f: { brand: "FORD", model: "Yeni Transit Kamyonet", packageName: "Trend Tek Kabin (Uzun Şasi, Kasalı), 350L, 2.0L EcoBlue Upgrade 165PS", fuelType: "Dizel", engineVolume: "2.0" },
+    price: 2_244_200,
+    expect: (r) => {
+      assert.equal(r.groupId, "goods-other");
+      assert.equal(r.detectedOtvRate, 0.04);
+    },
+  },
+  {
+    name: "Toyota Hilux 4x4 → arazi taşıtı (N1G) %50",
+    f: { brand: "TOYOTA", model: "Hilux", packageName: "Invincible 2.4 D-4D 4x4 A/T", fuelType: "Dizel", engineVolume: "2.4" },
+    price: 4_276_000,
+    expect: (r) => {
+      assert.equal(r.groupId, "offroad-goods");
+      assert.equal(r.detectedOtvRate, 0.5);
+    },
+  },
+  {
+    name: "SsangYong Musso Grand 4x2 → %4",
+    f: { brand: "SSANGYONG", model: "Musso Grand", packageName: "Platinum Plus 2.2 Dizel 4x2 AT", fuelType: "Dizel", engineVolume: "2.2" },
+    price: 1_905_000,
+    expect: (r) => assert.equal(r.groupId, "goods-other"),
+  },
+  {
+    name: "Toyota Hilux, çekiş yazmıyor → belirsiz (4x4 %50, 4x2 %4)",
     f: { brand: "TOYOTA", model: "Hilux", packageName: "Adventure 2.8 D-4D Mild Hybrid Power A/T", fuelType: "Dizel", engineVolume: "2.8" },
     price: 3_000_000,
-    expect: (r) => assert.equal(r.status, "UNKNOWN"),
+    expect: (r) => {
+      assert.equal(r.status, "UNKNOWN");
+      assert.match(r.unknownReason, /çekişi/);
+    },
+  },
+  {
+    name: "VW ID.4 \"Pure 125 (170) KW (PS)\" → 125 kW",
+    f: { brand: "VOLKSWAGEN", model: "ID.4", packageName: "Pure 125 (170) KW (PS)", fuelType: "Elektrik", enginePower: null },
+    price: 2_400_000,
+    expect: (r) => assert.equal(r.groupId, "ev-160"),
+  },
+  {
+    name: "Citroen Ami \"6 kW\" → tek haneli kW okunur",
+    f: { brand: "CITROEN", model: "Ami", packageName: "Yeni Ami 6 kW Elektrik Motor", fuelType: "Elektrik", enginePower: null },
+    price: 545_000,
+    expect: (r) => assert.equal(r.groupId, "ev-160"),
   },
   {
     name: "Land Rover, paket adında \"2.997 cc\"",

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "source": {
     "title": "Cumhurbaşkanı Kararı, Karar Sayısı: 10115",
     "decreeNo": "10115",
@@ -237,9 +237,97 @@
       ]
     },
     {
-      "id": "commercial-passenger",
-      "label": "Camlı koltuklu ticari / City Van / Combi",
-      "vehicleClass": "COMMERCIAL_PASSENGER",
+      "id": "multipurpose-2000",
+      "label": "Çok amaçlı taşıt (kombi): yük taşımaya göre yapılmış, azami ağırlığı 3,5 tonu aşmayan; motor silindir hacmi 2000 cm³'ün altında",
+      "vehicleClass": "MULTIPURPOSE",
+      "engineTypes": [
+        "ICE",
+        "HYBRID",
+        "PLUG_IN"
+      ],
+      "ccMax": 2000,
+      "assumption": "Çok amaçlı taşıt koşullarının (yük taşımaya göre yapılmış, azami ağırlık 3,5 tonu aşmıyor, yolcu kapasitesi istiap haddinin %50'sinin altında) sağlandığı varsayıldı; ruhsatı binek otomobilse binek oranı uygulanır.",
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 0.15
+        }
+      ],
+      "note": "4760 sayılı Kanun (II) sayılı liste, 87.03 \"Yük taşımasında kullanılıp azami ağırlığı 3,5 tonu aşmayan…\" satırı. \"2.0\" yazan motorlar (1968–1998 cm³) 2000 cm³'ün altında sayıldı."
+    },
+    {
+      "id": "multipurpose-2800",
+      "label": "Çok amaçlı taşıt (kombi): istiap haddi 850 kg'ı geçip motor silindir hacmi 2800 cm³'ün altında olanlar",
+      "vehicleClass": "MULTIPURPOSE",
+      "engineTypes": [
+        "ICE",
+        "HYBRID",
+        "PLUG_IN"
+      ],
+      "ccOver": 2000,
+      "ccMax": 2799,
+      "assumption": "Çok amaçlı taşıt koşullarının sağlandığı ve istiap haddinin 850 kg'ı geçtiği varsayıldı (geçmiyorsa binek oranı uygulanır).",
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 0.15
+        }
+      ],
+      "note": "4760 sayılı Kanun (II) sayılı liste, 87.03 çok amaçlı taşıt satırı."
+    },
+    {
+      "id": "multipurpose-ev",
+      "label": "Çok amaçlı taşıt (kombi), sadece elektrik motorlu",
+      "vehicleClass": "MULTIPURPOSE",
+      "engineTypes": [
+        "EV"
+      ],
+      "assumption": "Çok amaçlı taşıt koşullarının sağlandığı varsayıldı; ruhsatı binek otomobilse binek oranı uygulanır.",
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 0.1
+        }
+      ],
+      "note": "4760 sayılı Kanun (II) sayılı liste, 87.03 çok amaçlı taşıt satırı."
+    },
+    {
+      "id": "nine-seater",
+      "label": "Sürücü dahil 9 kişilik oturma yeri olanlar (8+1), motor silindir hacmi 3200 cm³'ü geçmeyenler",
+      "vehicleClass": "NINE_SEATER",
+      "engineTypes": [
+        "ICE",
+        "HYBRID",
+        "PLUG_IN"
+      ],
+      "ccMax": 3200,
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 0.15
+        }
+      ],
+      "note": "4760 sayılı Kanun (II) sayılı liste, 87.03 \"Sürücü dahil 9 kişilik oturma yeri olanlardan\" satırı. Araç binek pozisyonundadır (87.03) ve ruhsatta otomobil olarak geçer; ancak ÖTV'si 10115 sayılı Karar'ın matrah dilimlerine değil bu satıra tabidir. Fiziken 9 oturma yeri olmayanlar (ör. 7+1) ile 3200 cm³'ü geçenler binek dilimlerine tabidir."
+    },
+    {
+      "id": "nine-seater-ev",
+      "label": "Sürücü dahil 9 kişilik oturma yeri olanlar (8+1), sadece elektrik motorlu",
+      "vehicleClass": "NINE_SEATER",
+      "engineTypes": [
+        "EV"
+      ],
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 0.1
+        }
+      ],
+      "note": "4760 sayılı Kanun (II) sayılı liste, 87.03 \"Sürücü dahil 9 kişilik oturma yeri olanlardan\" satırı. Araç binek pozisyonundadır (87.03) ve ruhsatta otomobil olarak geçer; ancak ÖTV'si 10115 sayılı Karar'ın matrah dilimlerine değil bu satıra tabidir."
+    },
+    {
+      "id": "minibus",
+      "label": "Minibüs: sürücü dahil 10–15 kişi",
+      "vehicleClass": "MINIBUS",
       "engineTypes": [
         "ICE",
         "HYBRID",
@@ -249,15 +337,15 @@
       "brackets": [
         {
           "upTo": null,
-          "rate": 0.15
+          "rate": 0.09
         }
       ],
-      "assumption": "Ticari araç oranı 10115 sayılı Karar kapsamı dışında; önceki kural setinden alındı, resmî kaynakla doğrulanmadı."
+      "note": "4760 sayılı Kanun (II) sayılı liste, 87.02. Kişi sayısı ÖTV (II) Sayılı Liste Uygulama Genel Tebliği (II/B-2.1) tanımına göredir."
     },
     {
-      "id": "commercial-panel-van",
-      "label": "Kapalı panel van / camsız kapalı ticari",
-      "vehicleClass": "COMMERCIAL_PANEL_VAN",
+      "id": "midibus",
+      "label": "Midibüs: sürücü dahil 16–25 kişi",
+      "vehicleClass": "MIDIBUS",
       "engineTypes": [
         "ICE",
         "HYBRID",
@@ -270,7 +358,188 @@
           "rate": 0.04
         }
       ],
-      "assumption": "Ticari araç oranı 10115 sayılı Karar kapsamı dışında; önceki kural setinden alındı, resmî kaynakla doğrulanmadı."
+      "note": "4760 sayılı Kanun (II) sayılı liste, 87.02. Kişi sayısı ÖTV (II) Sayılı Liste Uygulama Genel Tebliği (II/B-2.1) tanımına göredir."
+    },
+    {
+      "id": "bus",
+      "label": "Otobüs: sürücü dahil 26 kişi ve üzeri",
+      "vehicleClass": "BUS",
+      "engineTypes": [
+        "ICE",
+        "HYBRID",
+        "PLUG_IN",
+        "EV"
+      ],
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 0.01
+        }
+      ],
+      "note": "4760 sayılı Kanun (II) sayılı liste, 87.02."
+    },
+    {
+      "id": "crew-van-3000",
+      "label": "Eşya taşıyan, azami yüklü kütlesi 4700 kg'ı geçmeyen, sürücü sırasından başka oturma yeri ya da yanda pencereleri olanlar; motor silindir hacmi 3000 cm³'ü geçmeyenler",
+      "vehicleClass": "CREW_VAN",
+      "engineTypes": [
+        "ICE",
+        "HYBRID",
+        "PLUG_IN"
+      ],
+      "ccMax": 3000,
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 0.1
+        }
+      ],
+      "note": "4760 sayılı Kanun (II) sayılı liste, 87.04 ilk satır. Kapalı kasası olmayan (açık kasa, pick-up) ve 3200 cm³'ü geçmeyenler bu satıra değil \"Diğerleri\"ne girer."
+    },
+    {
+      "id": "crew-van-4000",
+      "label": "Aynı satır (87.04, 4700 kg'a kadar, ikinci sıra koltuklu ya da yan camlı); motor silindir hacmi 3000 cm³'ü geçip 4000 cm³'ü geçmeyenler",
+      "vehicleClass": "CREW_VAN",
+      "engineTypes": [
+        "ICE",
+        "HYBRID",
+        "PLUG_IN"
+      ],
+      "ccOver": 3000,
+      "ccMax": 4000,
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 0.52
+        }
+      ],
+      "note": "4760 sayılı Kanun (II) sayılı liste, 87.04 ilk satır."
+    },
+    {
+      "id": "crew-van-4000-plus",
+      "label": "Aynı satır (87.04, 4700 kg'a kadar, ikinci sıra koltuklu ya da yan camlı); motor silindir hacmi 4000 cm³'ü geçenler",
+      "vehicleClass": "CREW_VAN",
+      "engineTypes": [
+        "ICE",
+        "HYBRID",
+        "PLUG_IN"
+      ],
+      "ccOver": 4000,
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 0.75
+        }
+      ],
+      "note": "4760 sayılı Kanun (II) sayılı liste, 87.04 ilk satır."
+    },
+    {
+      "id": "crew-van-ev-85",
+      "label": "Aynı satır (87.04, 4700 kg'a kadar, ikinci sıra koltuklu ya da yan camlı); sadece elektrik motorlu, motor gücü 85 kW'ı geçmeyenler",
+      "vehicleClass": "CREW_VAN",
+      "engineTypes": [
+        "EV"
+      ],
+      "electricKwMax": 85,
+      "unknownReason": "Elektrik motoru gücü bilinmiyor: 85 kW'a kadar %10, 120 kW'a kadar %52, üstünde %75.",
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 0.1
+        }
+      ],
+      "note": "4760 sayılı Kanun (II) sayılı liste, 87.04 ilk satır."
+    },
+    {
+      "id": "crew-van-ev-120",
+      "label": "Aynı satır, sadece elektrik motorlu, motor gücü 85 kW'ı geçip 120 kW'ı geçmeyenler",
+      "vehicleClass": "CREW_VAN",
+      "engineTypes": [
+        "EV"
+      ],
+      "electricKwOver": 85,
+      "electricKwMax": 120,
+      "unknownReason": "Elektrik motoru gücü bilinmiyor: 85 kW'a kadar %10, 120 kW'a kadar %52, üstünde %75.",
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 0.52
+        }
+      ],
+      "note": "4760 sayılı Kanun (II) sayılı liste, 87.04 ilk satır."
+    },
+    {
+      "id": "crew-van-ev-120-plus",
+      "label": "Aynı satır, sadece elektrik motorlu, motor gücü 120 kW'ı geçenler",
+      "vehicleClass": "CREW_VAN",
+      "engineTypes": [
+        "EV"
+      ],
+      "electricKwOver": 120,
+      "unknownReason": "Elektrik motoru gücü bilinmiyor: 85 kW'a kadar %10, 120 kW'a kadar %52, üstünde %75.",
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 0.75
+        }
+      ],
+      "note": "4760 sayılı Kanun (II) sayılı liste, 87.04 ilk satır."
+    },
+    {
+      "id": "panel-van",
+      "label": "Kapalı kasa, sürücü sırasından başka oturma yeri ve yan penceresi olmayan eşya taşıtları (panel van)",
+      "vehicleClass": "PANEL_VAN",
+      "engineTypes": [
+        "ICE",
+        "HYBRID",
+        "PLUG_IN",
+        "EV"
+      ],
+      "assumption": "İstiap haddinin 620 kg ve üzeri olduğu varsayıldı; altındaysa oran %10'dur.",
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 0.04
+        }
+      ],
+      "note": "4760 sayılı Kanun (II) sayılı liste, 87.04 \"Diğerleri\"."
+    },
+    {
+      "id": "offroad-goods",
+      "label": "Azami yüklü kütlesi 3500 kg'ı geçmeyen arazi taşıtları (N1G; 4x4 çift kabin pick-up)",
+      "vehicleClass": "OFFROAD_GOODS",
+      "engineTypes": [
+        "ICE",
+        "HYBRID",
+        "PLUG_IN",
+        "EV"
+      ],
+      "assumption": "Azami yüklü kütlenin 3500 kg'ı geçmediği ve aracın arazi taşıtı (N1G) olarak tescil edildiği varsayıldı.",
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 0.5
+        }
+      ],
+      "note": "4760 sayılı Kanun (II) sayılı liste, 87.04 \"Diğerleri\". 7555 sayılı Kanunla (yürürlük 24.07.2025) %4'ten %50'ye çıkarıldı; N1G tanımı: ÖTV (II) Tebliği II/B-2.10."
+    },
+    {
+      "id": "goods-other",
+      "label": "Diğer eşya taşıtları: kamyonet, açık kasa, 4x2 pick-up, kamyon",
+      "vehicleClass": "GOODS_OTHER",
+      "engineTypes": [
+        "ICE",
+        "HYBRID",
+        "PLUG_IN",
+        "EV"
+      ],
+      "brackets": [
+        {
+          "upTo": null,
+          "rate": 0.04
+        }
+      ],
+      "note": "4760 sayılı Kanun (II) sayılı liste, 87.04 \"Diğerleri\" (sadece elektrik motorlu olanlar da %4)."
     }
   ]
 }

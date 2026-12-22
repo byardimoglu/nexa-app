@@ -37,8 +37,11 @@ export function otvRateLabel(result: OtvCalcResult): string {
 export function shortUnknownReason(reason: string | null | undefined): string {
   const r = reason ?? "";
   if (/Motor hacmi bilinmiyor/i.test(r)) return "Motor hacmi kayıtlı değil; dilim belirlenemedi.";
-  if (/araç sınıfı için ÖTV kuralı tanımlı değil/i.test(r)) return "Pikap ve kamyonet için ÖTV kuralı tanımlı değil.";
+  if (/araç sınıfı için ÖTV kuralı tanımlı değil/i.test(r)) return "Bu araç sınıfı için ÖTV kuralı tanımlı değil.";
+  if (/çekişi veride yok/i.test(r)) return "Pick-up'ın çekişi kayıtlı değil; 4x4 ise %50, 4x2 ise %4.";
+  if (/Koltuk sayısı veride yok/i.test(r)) return "Koltuk sayısı kayıtlı değil; minibüs %9, midibüs %4.";
   if (/160 kW/.test(r)) return "Elektrik motoru gücü (kW) kayıtlı değil; %25 mi %65 mi belirlenemedi.";
+  if (/85 kW/.test(r)) return "Elektrik motoru gücü (kW) kayıtlı değil; %10, %52 ya da %75 olabilir.";
   if (/100 kW/.test(r)) return "Hibrit elektrik motoru gücü kayıtlı değil; %150 mi %220 mi belirlenemedi.";
   if (/Liste fiyatı yok/i.test(r)) return "Liste fiyatı yok.";
   return r || "ÖTV dilimi belirlenemedi.";
@@ -48,8 +51,8 @@ export function shortUnknownReason(reason: string | null | undefined): string {
 export function unknownReasonKey(reason: string | null | undefined): "cc" | "class" | "evKw" | "hybridKw" | "other" {
   const r = reason ?? "";
   if (/Motor hacmi bilinmiyor/i.test(r)) return "cc";
-  if (/araç sınıfı için ÖTV kuralı tanımlı değil/i.test(r)) return "class";
-  if (/160 kW/.test(r)) return "evKw";
+  if (/araç sınıfı için ÖTV kuralı tanımlı değil|çekişi veride yok|Koltuk sayısı veride yok/i.test(r)) return "class";
+  if (/160 kW|85 kW/.test(r)) return "evKw";
   if (/100 kW/.test(r)) return "hybridKw";
   return "other";
 }

@@ -27,10 +27,20 @@ const RULES = OTV_RULES;
 
 const CLASSES: Array<[OtvVehicleClass, string]> = [
   ["PASSENGER", "Binek"],
-  ["COMMERCIAL_PASSENGER", "Camlı ticari"],
-  ["COMMERCIAL_PANEL_VAN", "Panel van"],
-  ["COMMERCIAL_OTHER", "Diğer ticari"],
+  ["MULTIPURPOSE", "Kombi (binek, ayrı satır)"],
+  ["NINE_SEATER", "8+1 (binek, ayrı satır)"],
+  ["MINIBUS", "Minibüs"],
+  ["MIDIBUS", "Midibüs"],
+  ["BUS", "Otobüs"],
+  ["CREW_VAN", "Camlı / çift kabin van"],
+  ["PANEL_VAN", "Panel van"],
+  ["OFFROAD_GOODS", "4x4 pick-up"],
+  ["GOODS_OTHER", "Kamyonet, 4x2 pick-up"],
 ];
+
+/** Binek dilimleri dışındaki sınıflar 10115 sayılı Karar'da değil, (II) sayılı listenin kendisinde düzenlenir. */
+const COMMERCIAL_SOURCE =
+  "Bu oranlar 10115 sayılı Karar'ın matrah dilimlerinden değil, 4760 sayılı Kanun'a ekli (II) sayılı listenin 87.02, 87.03 ve 87.04 satırlarından alındı. 8+1 ve kombi araçlar listede binek pozisyonundadır (87.03) ve ruhsatta otomobil olarak geçebilir; ancak ÖTV'leri bu kendi satırlarına göre hesaplanır, matrah dilimleri uygulanmaz. Sınıf, ruhsat bilgisi veride olmadığı için paket adından çıkarılır.";
 
 /** Binek gruplarının ekrandaki sırası ve kısa adları (Karar'daki uzun ad, seçilince altta yazar). */
 const PASSENGER_TABS: Array<[string, string]> = [
@@ -131,6 +141,30 @@ function BracketView({ group }: { group: OtvRuleGroup }) {
         ))}
       </div>
 
+      {remarks.map((r) => (
+        <p key={r} className={ui.note}>
+          {r}
+        </p>
+      ))}
+    </>
+  );
+}
+
+/** Ticari sınıflar: her satır tek oranlıdır; sınıfın bütün satırları koşuluyla birlikte listelenir. */
+function FlatRateView({ groups }: { groups: OtvRuleGroup[] }) {
+  const remarks = [...new Set(groups.flatMap((g) => [g.assumption, g.note]).filter((x): x is string => Boolean(x?.trim())))];
+  return (
+    <>
+      <div className={ui.bracketList} style={{ display: "flex" }}>
+        {groups.map((g) => (
+          <div key={g.id} className={ui.bracketRow}>
+            <span className={ui.bracketRate}>{formatRate(g.brackets[0]?.rate)}</span>
+            <span className={ui.text2} style={{ fontSize: 13.5 }}>
+              {g.label}
+            </span>
+          </div>
+        ))}
+      </div>
       {remarks.map((r) => (
         <p key={r} className={ui.note}>
           {r}
@@ -341,7 +375,7 @@ function DataGaps() {
             const u = s.unknownByReason;
             const reasons = joinCounts([
               [u.cc, "motor hacmi yok"],
-              [u.class, "pikap/kamyonet (kural yok)"],
+              [u.class, "ticari araç tipi belirsiz (çekiş ya da koltuk sayısı yok)"],
               [u.evKw, "elektrikli kW yok"],
               [u.hybridKw, "hibrit kW yok"],
               [u.other, "diğer"],
@@ -399,10 +433,8 @@ export default function Page() {
     return () => window.removeEventListener("keydown", onKey);
   }, [pdfOpen]);
 
-  const group =
-    cls === "PASSENGER"
-      ? groups.find((g) => g.id === tab) ?? null
-      : groups.find((g) => g.vehicleClass === cls) ?? null;
+  const group = cls === "PASSENGER" ? groups.find((g) => g.id === tab) ?? null : null;
+  const classGroups = cls === "PASSENGER" ? [] : groups.filter((g) => g.vehicleClass === cls);
   const clsLabel = CLASSES.find(([k]) => k === cls)?.[1] ?? "";
 
   const openDecree = () => {
@@ -448,7 +480,7 @@ export default function Page() {
       <div className={ui.split}>
         <section className={`${ui.section} ${ui.splitMain}`} aria-labelledby="otv-bands-title">
           <h2 id="otv-bands-title" className={ui.h2}>
-            {cls === "PASSENGER" ? "Binek otomobil dilimleri" : `${clsLabel} dilimleri`}
+            {cls === "PASSENGER" ? "Binek otomobil dilimleri" : `${clsLabel}: ÖTV oranları`}
           </h2>
           {cls === "PASSENGER" ? (
             <div className={`${ui.chips} ${ui.scrollOnMobile}`} role="group" aria-label="Motor sınıfı">
@@ -466,17 +498,21 @@ export default function Page() {
               </p>
               <BracketView group={group} />
             </>
+          ) : classGroups.length ? (
+            <>
+              <FlatRateView groups={classGroups} />
+              <p className={ui.note}>{COMMERCIAL_SOURCE}</p>
+            </>
           ) : (
-            <div className={ui.warnBox}>
-              Bu sınıf için kural tanımlı değil. Pikap, kamyonet ve ağır ticari araçlar listede &quot;ÖTV belirsiz&quot;
-              görünür.
-            </div>
+            <div className={ui.warnBox}>Bu sınıf için kural tanımlı değil; bu sınıftaki araçlar listede &quot;ÖTV belirsiz&quot; görünür.</div>
           )}
-          <p className={ui.note}>
-            ≈ Liste fiyatı = matrah × (1 + ÖTV) × {(1 + RULES.kdvRate).toLocaleString("tr-TR")} (KDV). İki aralık
-            arasındaki boşluk, matrah dilim atladığında fiyatın sıçradığı yerdir; bu boşluğa düşen fiyatlar alt dilimden
-            hesaplanır ve listede &quot;Dilim sınırında&quot; yazar. Matrah sınırları dahildir.
-          </p>
+          {cls === "PASSENGER" ? (
+            <p className={ui.note}>
+              ≈ Liste fiyatı = matrah × (1 + ÖTV) × {(1 + RULES.kdvRate).toLocaleString("tr-TR")} (KDV). İki aralık
+              arasındaki boşluk, matrah dilim atladığında fiyatın sıçradığı yerdir; bu boşluğa düşen fiyatlar alt
+              dilimden hesaplanır ve listede &quot;Dilim sınırında&quot; yazar. Matrah sınırları dahildir.
+            </p>
+          ) : null}
         </section>
 
         <RuleTester />

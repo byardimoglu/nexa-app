@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import rules from "@/db/otv_rules.json";
 import {
+  VEHICLE_CLASSES,
   calculateFromTotalPrice,
   type EngineType,
   type OtvRuleSet,
@@ -10,12 +11,6 @@ import {
 } from "@/lib/otv/calc";
 
 const ENGINE_TYPES: readonly EngineType[] = ["ICE", "HYBRID", "PLUG_IN", "EV"];
-const VEHICLE_CLASSES: readonly OtvVehicleClass[] = [
-  "PASSENGER",
-  "COMMERCIAL_PASSENGER",
-  "COMMERCIAL_PANEL_VAN",
-  "COMMERCIAL_OTHER",
-];
 
 function toNumber(value: unknown): number | undefined {
   if (typeof value === "number" && Number.isFinite(value)) return value;

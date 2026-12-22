@@ -1,9 +1,11 @@
-// ÖTV (87.03 binek otomobiller) hesap motoru.
+// ÖTV hesap motoru: (II) sayılı listenin 87.02, 87.03 ve 87.04 satırları.
 //
-// Kural seti db/otv_rules.json içindedir ve 10115 sayılı Cumhurbaşkanı Kararı'nın
-// (RG 24.07.2025, sayı 32965) yapısını birebir izler: önce araç sınıfı, motor tipi,
-// silindir hacmi ve elektrik motoru gücü ile bir "kural grubu" seçilir; sonra o grubun
-// matrah dilimleri içinde, KDV ve ÖTV dahil toplam fiyattan geriye doğru matrah bulunur.
+// Kural seti db/otv_rules.json içindedir. Binek otomobil grupları 10115 sayılı Cumhurbaşkanı
+// Kararı'nın (RG 24.07.2025, sayı 32965) yapısını birebir izler; ticari sınıflar (kombi,
+// 9 kişilik, minibüs, van, pick-up, kamyonet) listedeki sabit oranlı satırlardır. Önce araç
+// sınıfı, motor tipi, silindir hacmi ve elektrik motoru gücü ile bir "kural grubu" seçilir;
+// sonra o grubun matrah dilimleri içinde, KDV ve ÖTV dahil toplam fiyattan geriye doğru
+// matrah bulunur.
 //
 // Dilim komşuları (zamla üst dilim, indirimle alt dilim) matrah ekseninde ileri yönlü
 // hesapla bulunur; bayi indirimi matrahtan düştüğü için ikisi de matrah yüzdesiyle ölçülür.
@@ -13,11 +15,44 @@
 
 export type EngineType = "ICE" | "HYBRID" | "PLUG_IN" | "EV";
 
+/**
+ * ÖTV (II) sayılı listede aracın girdiği satır. Ruhsat sınıfı veride yok; paket adından
+ * çıkarılır (bkz. detect.ts), bu yüzden binek dışındaki sınıflar sonuçta varsayım olarak yazılır.
+ */
 export type OtvVehicleClass =
+  /** 87.03 "Diğerleri": binek otomobil, silindir hacmi ve matraha göre dilimli. */
   | "PASSENGER"
-  | "COMMERCIAL_PASSENGER"
-  | "COMMERCIAL_PANEL_VAN"
-  | "COMMERCIAL_OTHER";
+  /** 87.03 çok amaçlı (yük taşımaya göre yapılmış kombi): %15, elektrikli %10. */
+  | "MULTIPURPOSE"
+  /** 87.03 sürücü dahil 9 kişilik (8+1): 3200 cm³'e kadar %15, elektrikli %10. */
+  | "NINE_SEATER"
+  /** 87.02 minibüs, sürücü dahil 10–15 kişi: %9. */
+  | "MINIBUS"
+  /** 87.02 midibüs, sürücü dahil 16–25 kişi: %4. */
+  | "MIDIBUS"
+  /** 87.02 otobüs, sürücü dahil 26 kişi ve üzeri: %1. */
+  | "BUS"
+  /** 87.04, 4700 kg'a kadar, ikinci sıra koltuklu ya da yan camlı kapalı kasa: %10 / %52 / %75. */
+  | "CREW_VAN"
+  /** 87.04 "Diğerleri", camsız kapalı kasa (panel van): %4. */
+  | "PANEL_VAN"
+  /** 87.04 arazi taşıtı (N1G, 4x4 pick-up), 3500 kg'a kadar: %50. */
+  | "OFFROAD_GOODS"
+  /** 87.04 "Diğerleri": kamyonet, açık kasa, 4x2 pick-up, kamyon: %4. */
+  | "GOODS_OTHER";
+
+export const VEHICLE_CLASSES: readonly OtvVehicleClass[] = [
+  "PASSENGER",
+  "MULTIPURPOSE",
+  "NINE_SEATER",
+  "MINIBUS",
+  "MIDIBUS",
+  "BUS",
+  "CREW_VAN",
+  "PANEL_VAN",
+  "OFFROAD_GOODS",
+  "GOODS_OTHER",
+];
 
 export type RiskStatus = "UPPER_RISK" | "LOWER_POTENTIAL" | "SAFE";
 
@@ -86,6 +121,11 @@ export interface VehicleForOtv {
   totalPrice: number;
   /** Girdi çıkarılırken yapılan varsayımlar (ör. beygirden kW'a çeviri); sonuca eklenir. */
   inputAssumptions?: string[];
+  /**
+   * Satırı seçmek için gereken bilgi veride yoksa (pick-up'ın çekişi, minibüsün koltuk sayısı)
+   * nedeni; doluysa sonuç "belirsiz" döner, tahmin yapılmaz.
+   */
+  classUnknownReason?: string | null;
 }
 
 export interface OtvCalcOptions {
@@ -380,6 +420,9 @@ export function calculateFromTotalPrice(
   const total = vehicle.totalPrice;
   if (!isFiniteNumber(total) || total <= 0) {
     return emptyResult("UNKNOWN", "Liste fiyatı yok.");
+  }
+  if (vehicle.classUnknownReason) {
+    return emptyResult("UNKNOWN", vehicle.classUnknownReason);
   }
 
   const vehicleClass = vehicle.vehicleClass ?? "PASSENGER";
