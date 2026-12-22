@@ -10,6 +10,7 @@ import {
 } from "next/font/google";
 import "./globals.css";
 import AppShell from "./_components/AppShell";
+import MoneyInputCaret from "./_components/MoneyInputCaret";
 
 // latin-ext, Türkçe'ye özgü ğ/ş/ı/İ harflerini taşır; onsuz bu harfler
 // yedek fonta düşüyor.
@@ -83,6 +84,7 @@ export default function RootLayout({
 })();`,
           }}
         />
+        <MoneyInputCaret />
         <AppShell>{children}</AppShell>
       </body>
     </html>
