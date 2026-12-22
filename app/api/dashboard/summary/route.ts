@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { parseApprovedSelection } from "@/lib/offers/groups";
 import { isMissingApprovedVehiclesColumn } from "@/lib/offers/server";
 import { createSupabaseClient } from "@/lib/supabase/client";
+import { IN_FILTER_MAX_IDS } from "@/lib/supabase/inFilter";
 import { brandKey } from "@/lib/text/normalize";
 
 function clampInt(value: string | null, fallback: number, min: number, max: number) {
@@ -94,7 +95,7 @@ async function fetchDealerPricesByOfferIds(
 ): Promise<{ rows: OfferDealerPriceRow[]; error: string | null }> {
 	if (!offerIds.length) return { rows: [], error: null };
 
-	const chunkSize = 500;
+	const chunkSize = IN_FILTER_MAX_IDS;
 	const rows: OfferDealerPriceRow[] = [];
 
 	for (let i = 0; i < offerIds.length; i += chunkSize) {

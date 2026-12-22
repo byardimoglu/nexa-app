@@ -89,8 +89,19 @@ try {
   Write-Status -Status 'success' -PriceDate ([string]$response.priceDate) -Message 'Vehicle price sync completed successfully.'
   exit 0
 } catch {
-  Write-Log "Vehicle price sync failed: $($_.Exception.Message)"
-  Write-Status -Status 'error' -Message $_.Exception.Message
+  $message = $_.Exception.Message
+  # Invoke-RestMethod keeps the endpoint's JSON body in ErrorDetails. Without it an
+  # HTTP 500 is logged as a bare status line and the actual cause is lost.
+  if ($_.ErrorDetails -and $_.ErrorDetails.Message) {
+    $detail = [string]$_.ErrorDetails.Message
+    try {
+      $parsed = $detail | ConvertFrom-Json
+      if ($parsed.error) { $detail = [string]$parsed.error }
+    } catch {}
+    $message = "$message $detail"
+  }
+  Write-Log "Vehicle price sync failed: $message"
+  Write-Status -Status 'error' -Message $message
   throw
 } finally {
   Remove-Item -LiteralPath $lockFile -Force -ErrorAction SilentlyContinue

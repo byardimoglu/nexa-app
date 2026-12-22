@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { createSupabaseClient } from "@/lib/supabase/client";
+import { chunkForInFilter } from "@/lib/supabase/inFilter";
 import { brandKey, normalizeForCompare } from "@/lib/text/normalize";
 
 function getString(row: unknown, key: string): string {
@@ -103,14 +104,16 @@ export async function GET(req: Request) {
   const vehicles = ((data ?? []) as Array<Record<string, unknown>>).map((v) => inferVehicleBrandAndModel(v));
   const ids = vehicles.map((v) => (typeof v.id === "string" ? v.id : "")).filter(Boolean);
 
-  let overridesByVehicleId = new Map<string, { image_url: string; note: string | null }>();
+  const overridesByVehicleId = new Map<string, { image_url: string; note: string | null }>();
   if (ids.length) {
-    const { data: overrides, error: oErr } = await supabase
-      .from("vehicle_image_overrides")
-      .select("vehicle_id,image_url,note")
-      .in("vehicle_id", ids);
+    const results = await Promise.all(
+      chunkForInFilter(ids).map((group) =>
+        supabase.from("vehicle_image_overrides").select("vehicle_id,image_url,note").in("vehicle_id", group),
+      ),
+    );
 
-    if (!oErr) {
+    for (const { data: overrides, error: oErr } of results) {
+      if (oErr) continue;
       for (const r of (overrides ?? []) as Array<{ vehicle_id?: unknown; image_url?: unknown; note?: unknown }>) {
         const vehicleId = typeof r.vehicle_id === "string" ? r.vehicle_id : "";
         const imageUrl = typeof r.image_url === "string" ? r.image_url : "";

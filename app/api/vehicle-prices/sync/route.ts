@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { createSupabaseClient } from "@/lib/supabase/client";
+import { chunkForInFilter } from "@/lib/supabase/inFilter";
 import { fetchHtml } from "@/lib/sifiraracal/fetch";
 import { parseBrandPriceListPage } from "@/lib/sifiraracal/priceList";
 import { normalizeKey, slugifyTr } from "@/lib/sifiraracal/text";
@@ -108,12 +109,6 @@ async function selectLatestPricesFor(args: {
   }
 
   return { data: out, error: null };
-}
-
-function chunk<T>(items: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
-  return out;
 }
 
 type PriceRowToWrite = { vehicle_id: string; list_price: number; price_date: string; created_at: string };
@@ -394,8 +389,8 @@ async function runSync(req: Request, startedAt: number) {
 
     if (!dryRun && missingIds.length) {
       // Fetch latest known price per vehicle, then write it for `priceDate`.
-      // Chunk to avoid huge `in(...)` lists.
-      for (const group of chunk(missingIds, 500)) {
+      // Chunked: a long `in(...)` list makes the response headers too big for fetch.
+      for (const group of chunkForInFilter(missingIds)) {
         const { data: rows, error } = await selectLatestPricesFor({ supabase, vehicleIds: group });
 
         if (error) throw new Error(error.message);
