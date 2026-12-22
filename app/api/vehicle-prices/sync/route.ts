@@ -43,10 +43,13 @@ async function fetchAllVehicleIdsWithPriceDate(args: {
     const from = page * pageSize;
     const to = from + pageSize - 1;
 
+    // Paging needs a fixed order: without one, pages can overlap and a vehicle
+    // that already has today's price looks missing and gets carried forward.
     const { data, error } = await supabase
       .from("vehicle_prices")
       .select("vehicle_id")
       .eq("price_date", priceDate)
+      .order("vehicle_id", { ascending: true })
       .range(from, to);
 
     if (error) throw new Error(error.message);
@@ -169,6 +172,8 @@ async function fetchAllVehicles(args: {
       .from("vehicles")
       .select("id,brand,model,model_year,package_name,fuel_type,transmission")
       .order("created_at", { ascending: true })
+      // Bulk imports share a created_at (~1000 vehicles do); id keeps pages from overlapping.
+      .order("id", { ascending: true })
       .range(from, to);
 
     if (error) throw new Error(error.message);
