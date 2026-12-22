@@ -87,6 +87,26 @@ try {
   Write-Log "Vehicle price sync completed successfully. priceDate=$($response.priceDate)"
   Write-Log "Summary: $summaryJson"
   Write-Status -Status 'success' -PriceDate ([string]$response.priceDate) -Message 'Vehicle price sync completed successfully.'
+
+  # Missing model photos, from the model cards on sifiraracal.com brand pages. A failure here
+  # is logged but does not turn the price sync into a failure.
+  try {
+    $photoUrl = "$($BaseUrl.TrimEnd('/'))/api/vehicle-images/fill"
+    Write-Log "Filling missing vehicle photos: $photoUrl"
+    $photos = Invoke-RestMethod -Method Post -Uri $photoUrl -Headers $headers -ContentType 'application/json' -Body '{}' -TimeoutSec $TimeoutSec
+    if ($photos -and $photos.ok) {
+      $s = $photos.summary
+      Write-Log ("Vehicle photos: models={0} alreadyHad={1} downloaded={2} notOnSite={3} errors={4}" -f $s.models, $s.alreadyHad, @($s.downloaded).Count, @($s.notOnSite).Count, @($s.errors).Count)
+      if (@($s.downloaded).Count) { Write-Log ("Downloaded photos: " + (@($s.downloaded) -join ', ')) }
+      if (@($s.errors).Count) { Write-Log ("Photo errors: " + ($s.errors | ConvertTo-Json -Compress -Depth 4)) }
+    } else {
+      $photoError = if ($photos -and $photos.error) { [string]$photos.error } else { 'empty response' }
+      Write-Log "Vehicle photo fill failed: $photoError"
+    }
+  } catch {
+    Write-Log "Vehicle photo fill failed: $($_.Exception.Message)"
+  }
+
   exit 0
 } catch {
   $message = $_.Exception.Message

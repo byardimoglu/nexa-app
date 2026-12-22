@@ -830,6 +830,27 @@
   flex: none;
 }
 
+/* Araç kartında fotoğraf + altındaki "Fotoğraf yükle" bağlantısı. */
+.thumbCol {
+  flex: none;
+  width: 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.thumbCol .linkBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.thumbCol .note,
+.thumbCol .errorText {
+  font-size: 12px;
+  line-height: 1.35;
+}
+
 .kv {
   border: 1px solid var(--p-border);
   border-radius: 12px;
@@ -1210,6 +1231,10 @@
   .thumb {
     width: 96px;
     height: 58px;
+  }
+
+  .thumbCol {
+    width: 96px;
   }
 }
 

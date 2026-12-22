@@ -14,7 +14,7 @@ import {
   shortUnknownReason,
   upperRiskText,
 } from "@/lib/otv/format";
-import { getVehicleImageCandidates, getVehicleImageUrl } from "@/lib/vehicles/images";
+import { getVehicleImageUrl, VEHICLE_PHOTO_PLACEHOLDER } from "@/lib/vehicles/images";
 import { fetchAllPages, getString, toNumber, type RawRow, type VehicleRow } from "@/lib/vehicles/vehicleRows";
 
 type OpportunityRow = {
@@ -49,26 +49,82 @@ function monthLabel(monthKey: string): string {
   return s.charAt(0).toLocaleUpperCase("tr-TR") + s.slice(1);
 }
 
-/** Aday görselleri sırayla dener; hiçbiri yüklenmezse yer tutucu. Araç değişince `key` ile yeniden kurulur. */
+type UploadState = { status: "idle" | "busy" | "done" } | { status: "error"; message: string };
+
+/**
+ * Modelin fotoğrafı (yoksa yer tutucu) ve altında "Fotoğraf yükle". Fotoğraf marka + model
+ * başına tutulur: yüklenen, modelin bütün paket ve yıllarında görünür. Araç değişince `key`
+ * ile yeniden kurulur.
+ */
 function VehicleImage({ vehicle }: { vehicle: RawRow }) {
-  const [src, setSrc] = useState(() => getVehicleImageUrl(vehicle));
-  const candidatesRef = useRef<string[]>(getVehicleImageCandidates(vehicle));
+  const brand = getString(vehicle, "brand").trim();
+  const model = getString(vehicle, "model").trim();
+  const [version, setVersion] = useState<number | undefined>(undefined);
+  const [missing, setMissing] = useState(false);
+  const [upload, setUpload] = useState<UploadState>({ status: "idle" });
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const src = missing ? VEHICLE_PHOTO_PLACEHOLDER : getVehicleImageUrl(vehicle, version);
+  const busy = upload.status === "busy";
+
+  async function send(file: File) {
+    setUpload({ status: "busy" });
+    try {
+      const form = new FormData();
+      form.set("brand", brand);
+      form.set("model", model);
+      form.set("file", file);
+      const res = await fetch("/api/vehicle-images/upload", { method: "POST", body: form });
+      const json = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      if (!res.ok || !json?.ok) throw new Error(json?.error || `Yüklenemedi (${res.status})`);
+      setMissing(false);
+      setVersion(Date.now());
+      setUpload({ status: "done" });
+    } catch (e) {
+      setUpload({ status: "error", message: e instanceof Error ? e.message : "Yüklenemedi" });
+    }
+  }
 
   return (
-    <img
-      className={ui.thumb}
-      src={src}
-      alt=""
-      loading="lazy"
-      width={120}
-      height={72}
-      onError={() => {
-        const list = candidatesRef.current;
-        const i = list.indexOf(src);
-        if (i >= 0 && i < list.length - 1) setSrc(list[i + 1]);
-        else if (src !== "/vehicle-images/_placeholder.svg") setSrc("/vehicle-images/_placeholder.svg");
-      }}
-    />
+    <div className={ui.thumbCol}>
+      <img
+        className={ui.thumb}
+        src={src}
+        alt=""
+        loading="lazy"
+        width={120}
+        height={72}
+        onError={() => {
+          if (!missing) setMissing(true);
+        }}
+      />
+      {brand && model ? (
+        <>
+          <input
+            ref={inputRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void send(file);
+            }}
+          />
+          <button
+            type="button"
+            className={ui.linkBtn}
+            disabled={busy}
+            title={`Fotoğraf ${brand} ${model} modelinin tüm paketlerinde görünür.`}
+            onClick={() => inputRef.current?.click()}
+          >
+            {busy ? "Yükleniyor…" : missing ? "Fotoğraf yükle" : "Fotoğrafı değiştir"}
+          </button>
+          {upload.status === "done" ? <span className={ui.note}>Tüm {model} paketlerinde görünür.</span> : null}
+          {upload.status === "error" ? <span className={ui.errorText}>{upload.message}</span> : null}
+        </>
+      ) : null}
+    </div>
   );
 }
 

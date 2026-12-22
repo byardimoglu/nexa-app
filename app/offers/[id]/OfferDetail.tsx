@@ -18,7 +18,7 @@ import {
   parsePercentInput,
 } from "@/lib/format/try";
 import { vehicleDisplayLabel } from "@/lib/vehicles/labels";
-import { getVehicleImageUrl } from "@/lib/vehicles/images";
+import { getVehicleImageUrl, VEHICLE_PHOTO_PLACEHOLDER } from "@/lib/vehicles/images";
 import { getBrandLogoSrc } from "@/lib/vehicles/brandLogos";
 import ThemeLogo from "@/app/_components/ThemeLogo";
 import styles from "./OfferDocument.module.css";
@@ -1903,7 +1903,16 @@ export function OfferDetail(
                   <div className={styles.vehHead}>
                     {groupImage ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img className={styles.vehThumb} src={groupImage} alt="" />
+                      <img
+                        className={styles.vehThumb}
+                        src={groupImage}
+                        alt=""
+                        onError={(e) => {
+                          if (!e.currentTarget.src.endsWith(VEHICLE_PHOTO_PLACEHOLDER)) {
+                            e.currentTarget.src = VEHICLE_PHOTO_PLACEHOLDER;
+                          }
+                        }}
+                      />
                     ) : null}
                     <div className={styles.vehTitle}>
                       {isMultiVehicle ? (

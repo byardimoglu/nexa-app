@@ -95,22 +95,59 @@ const VEHICLE_IMAGE_MAP: Record<string, string> = {
   "byd han|han ev 380 kw": "/vehicle-images/byd-han-.webp",
 };
 
+export const VEHICLE_PHOTO_PLACEHOLDER = "/vehicle-images/_placeholder.svg";
+
+function modelOf(vehicle: VehicleLike): unknown {
+  return vehicle.model ?? vehicle.package_name ?? vehicle.vehicle_name ?? vehicle.name ?? "";
+}
+
+/**
+ * File name (without extension) a model's photo is stored under: "<marka>-<model adının tamamı>",
+ * e.g. "renault-boreal", "bmw-2-serisi-active-tourer". One photo per brand + model, shared by
+ * every package and year of it.
+ */
+export function vehiclePhotoKey(brand: unknown, model: unknown): string {
+  const brandSlug = slugifyTr(foldAccents(brand));
+  const modelSlug = slugifyTr(foldAccents(model));
+  return brandSlug && modelSlug ? `${brandSlug}-${modelSlug}` : "";
+}
+
+/**
+ * "ë-C5 Aircross" -> "e-C5 Aircross". slugifyTr alone drops letters it has no mapping for,
+ * which would file "ë-C5 Aircross" under the same name as "C5 Aircross".
+ */
+function foldAccents(value: unknown): string {
+  return decodeHtmlEntities(typeof value === "string" ? value : "")
+    .replace(/ı/g, "i")
+    .replace(/İ/g, "I")
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "");
+}
+
+/**
+ * Bundled photos under /public/vehicle-images that may belong to this vehicle, best first.
+ * The full model name comes first; the shortened slugs after it are the older naming, kept
+ * so photos that are found today still are.
+ */
 export function getVehicleImageCandidates(vehicle: VehicleLike): string[] {
   const urls: string[] = [];
 
-  const modelForKey =
-    vehicle.model ?? vehicle.package_name ?? vehicle.vehicle_name ?? vehicle.name ?? "";
+  const modelForKey = modelOf(vehicle);
   const key = `${norm(vehicle.brand)}|${norm(modelForKey)}`;
   const mapped = VEHICLE_IMAGE_MAP[key];
   if (mapped) urls.push(mapped);
 
+  const full = vehiclePhotoKey(vehicle.brand, modelForKey);
+  if (full) {
+    urls.push(`/vehicle-images/${full}.webp`);
+    // A few files were saved with a trailing dash ("byd-han-.webp").
+    urls.push(`/vehicle-images/${full}-.webp`);
+  }
+
   // Convention-based local image path if you drop assets into /public/vehicle-images.
   // Assets are stored as WebP: /public/vehicle-images/<brandSlug>-<modelSlug>.webp
   const brandSlug = slugifyTr(vehicle.brand);
-  const modelSlug = slugifyModelForImage(
-    vehicle.model ?? vehicle.package_name ?? vehicle.vehicle_name ?? vehicle.name ?? "",
-    vehicle.brand,
-  );
+  const modelSlug = slugifyModelForImage(modelForKey, vehicle.brand);
   if (brandSlug && modelSlug) {
     const base = `/vehicle-images/${brandSlug}-${modelSlug}.webp`;
     urls.push(base);
@@ -137,7 +174,18 @@ export function getVehicleImageCandidates(vehicle: VehicleLike): string[] {
   return unique;
 }
 
-export function getVehicleImageUrl(vehicle: VehicleLike): string {
-  const candidates = getVehicleImageCandidates(vehicle);
-  return candidates[0] ?? "/vehicle-images/_placeholder.svg";
+/**
+ * The photo's address. The server picks the file (an uploaded or downloaded photo first, then
+ * the bundled ones) and answers 404 when the model has none, so callers fall back to
+ * VEHICLE_PHOTO_PLACEHOLDER in onError. `version` busts the browser cache after an upload.
+ */
+export function getVehicleImageUrl(vehicle: VehicleLike, version?: number | string): string {
+  const brand = typeof vehicle.brand === "string" ? vehicle.brand.trim() : "";
+  const modelRaw = modelOf(vehicle);
+  const model = typeof modelRaw === "string" ? modelRaw.trim() : "";
+  if (!brand || !model) return VEHICLE_PHOTO_PLACEHOLDER;
+
+  const params = new URLSearchParams({ brand, model });
+  if (version !== undefined && version !== "") params.set("v", String(version));
+  return `/api/vehicle-images/photo?${params.toString()}`;
 }

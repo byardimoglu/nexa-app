@@ -1,0 +1,485 @@
+{
+  "ford-explorer": {
+    "brand": "FORD",
+    "model": "Explorer",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1784817563784-ford-explorer-Liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:21.608Z"
+  },
+  "ford-capri": {
+    "brand": "FORD",
+    "model": "Capri",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1784725463906-ford-capri-liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:21.936Z"
+  },
+  "ford-e-transit-minibus": {
+    "brand": "FORD",
+    "model": "E-Transit Minibüs",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/1252/2622/ford-yeni-e-transit-minibus.png",
+    "savedAt": "2026-12-22T19:30:22.837Z"
+  },
+  "fiat-grizzly": {
+    "brand": "FIAT",
+    "model": "Grizzly",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1797422075467-liste.webp",
+    "savedAt": "2026-12-22T19:30:24.352Z"
+  },
+  "porsche-cayenne-coupe": {
+    "brand": "PORSCHE",
+    "model": "Cayenne Coupe",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1784199012409-porsche-cayenne-coupe-Liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:25.603Z"
+  },
+  "porsche-cayenne": {
+    "brand": "PORSCHE",
+    "model": "Cayenne",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1781171873494-porsche-cayenne-Liste_Resmi.webp",
+    "savedAt": "2026-12-22T19:30:25.945Z"
+  },
+  "porsche-panamera": {
+    "brand": "PORSCHE",
+    "model": "Panamera",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1781172325688-porsche-panamera-Liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:26.267Z"
+  },
+  "porsche-911": {
+    "brand": "PORSCHE",
+    "model": "911",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/479/1274/porsche-911-coupe.png",
+    "savedAt": "2026-12-22T19:30:26.927Z"
+  },
+  "porsche-macan": {
+    "brand": "PORSCHE",
+    "model": "Macan",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1781171979910-porsche-macan-Liste_Resmi.webp",
+    "savedAt": "2026-12-22T19:30:27.565Z"
+  },
+  "porsche-panamera-executive": {
+    "brand": "PORSCHE",
+    "model": "Panamera Executive",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1782991357005-porsche-panamera-Executive-Liste_Resmi.webp",
+    "savedAt": "2026-12-22T19:30:28.695Z"
+  },
+  "porsche-cayenne-electric": {
+    "brand": "PORSCHE",
+    "model": "Cayenne Electric",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1781794003100-porsche-cayenne-electric-Liste_Resmi.webp",
+    "savedAt": "2026-12-22T19:30:30.074Z"
+  },
+  "porsche-911-carrera-cabriolet": {
+    "brand": "PORSCHE",
+    "model": "911 Carrera Cabriolet",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1786525497242-porsche-911-Carrera-Cabriolet-Liste_Resmi.webp",
+    "savedAt": "2026-12-22T19:30:31.437Z"
+  },
+  "porsche-taycan": {
+    "brand": "PORSCHE",
+    "model": "Taycan",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1781172640828-porsche-panamera-Liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:32.815Z"
+  },
+  "porsche-cayenne-coupe-electric": {
+    "brand": "PORSCHE",
+    "model": "Cayenne Coupe Electric",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1782903525987-porsche-cayenne-electirc-coupe-Liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:34.141Z"
+  },
+  "porsche-taycan-cross-turismo": {
+    "brand": "PORSCHE",
+    "model": "Taycan Cross Turismo",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1781782834779-porsche-taycan-sport-turismo-Liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:34.735Z"
+  },
+  "omoda-jaecoo-jaecoo-7": {
+    "brand": "OMODA JAECOO",
+    "model": "Jaecoo 7",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1782740059107-jarcoo-j7-Liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:35.659Z"
+  },
+  "omoda-jaecoo-omoda-5": {
+    "brand": "OMODA JAECOO",
+    "model": "Omoda 5",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1782727916988-omoda-5-liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:36.005Z"
+  },
+  "omoda-jaecoo-omoda-7": {
+    "brand": "OMODA JAECOO",
+    "model": "Omoda 7",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1782735659262-omoda-7-Liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:36.326Z"
+  },
+  "maxus-deliver-7": {
+    "brand": "MAXUS",
+    "model": "Deliver 7",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1781168550225-maxus-deliver-7-Liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:37.700Z"
+  },
+  "maxus-deliver-9": {
+    "brand": "MAXUS",
+    "model": "Deliver 9",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1781168183074-maxus-deliver-9-liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:38.119Z"
+  },
+  "dacia-jogger": {
+    "brand": "DACIA",
+    "model": "Jogger",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/896/2261/dacia-jogger.png",
+    "savedAt": "2026-12-22T19:30:39.199Z"
+  },
+  "dacia-logan": {
+    "brand": "DACIA",
+    "model": "Logan",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1780571888450-dacia-logan-liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:40.008Z"
+  },
+  "maserati-grecale": {
+    "brand": "MASERATI",
+    "model": "Grecale",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1776077801651-Beyaz_liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:41.885Z"
+  },
+  "maserati-qattroporte": {
+    "brand": "MASERATI",
+    "model": "Qattroporte",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/389/1277/maserati-qattroporte.png",
+    "savedAt": "2026-12-22T19:30:42.266Z"
+  },
+  "maserati-mc20": {
+    "brand": "MASERATI",
+    "model": "MC20",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/852/1499/maserati-mc20.png",
+    "savedAt": "2026-12-22T19:30:42.602Z"
+  },
+  "maserati-levante": {
+    "brand": "MASERATI",
+    "model": "Levante",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/700/1275/maserati-levante.png",
+    "savedAt": "2026-12-22T19:30:42.935Z"
+  },
+  "maserati-granturismo": {
+    "brand": "MASERATI",
+    "model": "Granturismo",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/390/1278/maserati-granturismo.png",
+    "savedAt": "2026-12-22T19:30:43.283Z"
+  },
+  "hyundai-ioniq-3": {
+    "brand": "HYUNDAI",
+    "model": "IONIQ 3",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1791556096525-hyundai-ioniq3-_Liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:44.355Z"
+  },
+  "mercedes-maybach-gls-600": {
+    "brand": "MERCEDES",
+    "model": "Maybach GLS 600",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1780555067059-mercedes-maybach-liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:45.972Z"
+  },
+  "mercedes-gle": {
+    "brand": "MERCEDES",
+    "model": "GLE",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1787729739119-liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:46.317Z"
+  },
+  "mercedes-vito-tourer-select": {
+    "brand": "MERCEDES",
+    "model": "Vito Tourer / Select",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/784/2460/mercedes-vito-tourer---select.png",
+    "savedAt": "2026-12-22T19:30:46.686Z"
+  },
+  "mercedes-gle-coupe": {
+    "brand": "MERCEDES",
+    "model": "GLE Coupe",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1789050988807-mercedes-gle-coupe-liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:47.016Z"
+  },
+  "mercedes-vito-kombi-mixto": {
+    "brand": "MERCEDES",
+    "model": "Vito Kombi / Mixto",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/783/1422/mercedes-vito-kombi---mixto.png",
+    "savedAt": "2026-12-22T19:30:47.397Z"
+  },
+  "mercedes-maybach-sl-680": {
+    "brand": "MERCEDES",
+    "model": "Maybach SL 680",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1786609258112-Mercedes_Maybach-SL680-_Liste_Resmi.webp",
+    "savedAt": "2026-12-22T19:30:47.728Z"
+  },
+  "mercedes-gls": {
+    "brand": "MERCEDES",
+    "model": "GLS",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1787729642092-liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:48.053Z"
+  },
+  "opel-vivaro-kamyonet": {
+    "brand": "OPEL",
+    "model": "Vivaro Kamyonet",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1778139717301-liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:49.189Z"
+  },
+  "volkswagen-id-buzz": {
+    "brand": "VOLKSWAGEN",
+    "model": "ID. Buzz",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/1177/2578/volkswagen-id--buzz.png",
+    "savedAt": "2026-12-22T19:30:50.297Z"
+  },
+  "volkswagen-id-buzz-gtx": {
+    "brand": "VOLKSWAGEN",
+    "model": "ID. Buzz GTX",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/1203/2580/volkswagen-id--buzz-gtx.png",
+    "savedAt": "2026-12-22T19:30:50.660Z"
+  },
+  "volkswagen-crafter-okul": {
+    "brand": "VOLKSWAGEN",
+    "model": "Crafter Okul",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/696/1262/volkswagen-crafter-okul.png",
+    "savedAt": "2026-12-22T19:30:51.015Z"
+  },
+  "ds-automobiles-n-7": {
+    "brand": "DS AUTOMOBILES",
+    "model": "N°7",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/1005/2310/ds-automobiles-ds-7.png",
+    "savedAt": "2026-12-22T19:30:52.067Z"
+  },
+  "ds-automobiles-n-4": {
+    "brand": "DS AUTOMOBILES",
+    "model": "N°4",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/841/2296/ds-automobiles-ds-4.png",
+    "savedAt": "2026-12-22T19:30:52.421Z"
+  },
+  "ds-automobiles-n-8": {
+    "brand": "DS AUTOMOBILES",
+    "model": "N°8",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1786977232982-liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:52.732Z"
+  },
+  "renault-boreal": {
+    "brand": "RENAULT",
+    "model": "Boreal",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1781522469652-renault-boreal-Liste_Resmi.webp",
+    "savedAt": "2026-12-22T19:30:53.830Z"
+  },
+  "renault-scenic-e-tech-elektrikli": {
+    "brand": "RENAULT",
+    "model": "Scenic E-Tech Elektrikli",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1777382676033-liste_resmi_Sedef_beyaz.webp",
+    "savedAt": "2026-12-22T19:30:54.145Z"
+  },
+  "renault-master-minibus": {
+    "brand": "RENAULT",
+    "model": "Master Minibüs",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1790767747938-renault-master_minib%C3%BCs-_Liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:54.460Z"
+  },
+  "dfsk-porter-1": {
+    "brand": "DFSK",
+    "model": "Porter 1",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1774438571513-Beyaz_.webp",
+    "savedAt": "2026-12-22T19:30:55.577Z"
+  },
+  "dfsk-e-com5": {
+    "brand": "DFSK",
+    "model": "E-COM5",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1774438546111-Beyaz_.webp",
+    "savedAt": "2026-12-22T19:30:55.920Z"
+  },
+  "peugeot-308": {
+    "brand": "PEUGEOT",
+    "model": "308",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1786715725153-liste_resmi.webp",
+    "savedAt": "2026-12-22T19:30:57.096Z"
+  },
+  "peugeot-traveller": {
+    "brand": "PEUGEOT",
+    "model": "Traveller",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1778157227480-Buz-Beyaz%C4%B1-(D%C3%BCz_Renk)..webp",
+    "savedAt": "2026-12-22T19:30:57.479Z"
+  },
+  "mg-zs": {
+    "brand": "MG",
+    "model": "ZS",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/910/1563/mg-zs.png",
+    "savedAt": "2026-12-22T19:30:58.546Z"
+  },
+  "jaguar-e-pace": {
+    "brand": "JAGUAR",
+    "model": "E-Pace",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/861/1506/jaguar-e-pace.png",
+    "savedAt": "2026-12-22T19:31:00.483Z"
+  },
+  "jeep-e-hybrid-compass": {
+    "brand": "JEEP",
+    "model": "E- HYBRID Compass",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1775226073217-antartika_beyaz-liste.webp",
+    "savedAt": "2026-12-22T19:31:01.550Z"
+  },
+  "audi-a6-sportback-e-tron": {
+    "brand": "AUDI",
+    "model": "A6 Sportback e-tron",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/1194/2602/audi-a6-sportback-e-tron.png",
+    "savedAt": "2026-12-22T19:31:02.613Z"
+  },
+  "audi-a6-allroad": {
+    "brand": "AUDI",
+    "model": "A6 Allroad",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1788438534723-liste_resmi.webp",
+    "savedAt": "2026-12-22T19:31:02.920Z"
+  },
+  "kia-ev2": {
+    "brand": "KIA",
+    "model": "EV2",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1786694527967-Kia-EV-Beyaz-Liste-Resmi.webp",
+    "savedAt": "2026-12-22T19:31:04.455Z"
+  },
+  "kia-seltos": {
+    "brand": "KIA",
+    "model": "Seltos",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1791381134317-kia-seltos-_Liste_resmi.webp",
+    "savedAt": "2026-12-22T19:31:04.768Z"
+  },
+  "kia-niro-ev": {
+    "brand": "KIA",
+    "model": "Niro EV",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1786700333980-kia-niro-_Liste_Resmi.webp",
+    "savedAt": "2026-12-22T19:31:05.091Z"
+  },
+  "citroen-jumpy-kamyonet": {
+    "brand": "CITROEN",
+    "model": "Jumpy Kamyonet",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1783413564043-citroen-jumpy-kamyonet-Liste_Resmi.webp",
+    "savedAt": "2026-12-22T19:31:06.133Z"
+  },
+  "citroen-c5-aircross-hybrid": {
+    "brand": "CITROEN",
+    "model": "C5 Aircross Hybrid",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/1263/2426/citroen-yeni-c5-aircross-hybrid.png",
+    "savedAt": "2026-12-22T19:31:06.494Z"
+  },
+  "citroen-e-c5-aircross": {
+    "brand": "CITROEN",
+    "model": "ë-C5 Aircross",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/1264/2427/citroen-yeni-%C3%AB-c5-aircross.png",
+    "savedAt": "2026-12-22T19:31:06.849Z"
+  },
+  "bmw-x5-m-competition": {
+    "brand": "BMW",
+    "model": "X5 M Competition",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1789460363682-bmw-x5-M_Comp-Liste_Resm.webp",
+    "savedAt": "2026-12-22T19:31:08.045Z"
+  },
+  "bmw-x6": {
+    "brand": "BMW",
+    "model": "X6",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1778492200272-bmw-x6-liste_resmi.webp",
+    "savedAt": "2026-12-22T19:31:08.367Z"
+  },
+  "bmw-x6-m-competition": {
+    "brand": "BMW",
+    "model": "X6 M Competition",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1786948567053-liste_resmi.webp",
+    "savedAt": "2026-12-22T19:31:08.688Z"
+  },
+  "bmw-x7": {
+    "brand": "BMW",
+    "model": "X7",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/resim/model/999/2169/bmw-x7.png",
+    "savedAt": "2026-12-22T19:31:09.021Z"
+  },
+  "bmw-x5": {
+    "brand": "BMW",
+    "model": "X5",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1778331333559-bmw-x5-_Liste_Resmi.webp",
+    "savedAt": "2026-12-22T19:31:09.334Z"
+  },
+  "bmw-ix3": {
+    "brand": "BMW",
+    "model": "İX3",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1778330518916-BMW-ix3-liste_resmi.webp",
+    "savedAt": "2026-12-22T19:31:09.666Z"
+  },
+  "nieve-q-en": {
+    "brand": "NIEVE",
+    "model": "Q-EN",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1786623659823-nieve-q-en-_Liste_resmi.webp",
+    "savedAt": "2026-12-22T19:31:10.503Z"
+  },
+  "honda-zr-v-e-hev": {
+    "brand": "HONDA",
+    "model": "ZR-V e:HEV",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1780583904938-Honda-ZR-V-liste_resmi.webp",
+    "savedAt": "2026-12-22T19:31:13.101Z"
+  },
+  "volvo-es90": {
+    "brand": "VOLVO",
+    "model": "ES90",
+    "source": "site",
+    "sourceUrl": "http://manage.sifiraracal.com/public/images/modelListImage/1791383188570-volvo-ES90-_Liste_Resmi.webp",
+    "savedAt": "2026-12-22T19:31:14.106Z"
+  }
+}

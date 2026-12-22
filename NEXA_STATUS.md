@@ -78,10 +78,14 @@ Tarih: 2026-01-28
 - Müşteri/Araç/Teklif oluşturma ve Araç fiyatı aktarma (insert) akışları henüz eklenmedi; bu yüzden P0 listesine alındı.
 
 ## Askıya Alınan / Yarım Kalanlar ⚠️
-- Araç görselleri (image_url) için otomatik scraping/backfill yaklaşımı durduruldu.
-  - Not: Yanlış görseller geldiği için kullanıcı isteğiyle “otomatik görsel güncelleme” kapatıldı.
-- Manuel “araç -> görsel override” (kullanıcı görsel yüklesin/atasın) fikri konuşuldu ancak yapılmayacak.
-  - Eğer ileride tekrar gündeme gelirse: ayrı bir tabloyla (örn. `vehicle_image_overrides`) yönetmek en güvenlisi.
+- Araç görselleri (image_url) için eski otomatik scraping/backfill (`/api/vehicles/repair/images`) kapalı.
+  - Model sayfasının og:image'ını alıp adları bulanık eşleştirdiği için yanlış görseller getiriyordu.
+- 2026-12-22: model fotoğrafları yeniden otomatik (kullanıcı onayıyla), ama farklı yöntemle:
+  - Fotoğraf marka + model başına: `public/vehicle-images` (paketle gelen) ve `data/vehicle-images` (indirilen/yüklenen).
+    Sayfalar `/api/vehicle-images/photo?brand=&model=` adresinden alır; yeni dosya için build gerekmez.
+  - Günlük senkron sonrası `/api/vehicle-images/fill`: eksik modelin fotoğrafı sifiraracal.com marka sayfasındaki
+    kendi kartından alınır. Yalnızca birebir ad eşleşmesi; var olan fotoğrafın üzerine yazmaz.
+  - Sitede fotoğrafı olmayanlar için araç kartında "Fotoğraf yükle" (`/api/vehicle-images/upload`).
 
 ## Önerilen Sıralama
 1) Müşteri CRUD + Araç CRUD
