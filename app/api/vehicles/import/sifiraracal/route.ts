@@ -141,7 +141,7 @@ async function findOrCreateVehicleId(args: {
   enginePower: string | null;
   createdAtIso: string;
   dryRun: boolean;
-}): Promise<{ id: string; created: boolean }> {
+}): Promise<{ id: string; created: boolean; changedFields: string[] }> {
   const {
     supabase,
     existing: index,
@@ -166,24 +166,26 @@ async function findOrCreateVehicleId(args: {
   const existing = index.byYear.get(yearKey) ?? index.anyYear.get(anyYearKey);
 
   if (existing) {
-    // Keep attributes in sync (don’t create duplicates if they differ).
+    // Fill in what the vehicle lacks; never overwrite what it has. The price list's fuel
+    // and power columns are unreliable (it lists an Audi S5 TFSI as "Elektrik, 18 kW"),
+    // and syncing them blindly replaced correct data with that.
     const patch: Record<string, unknown> = {};
-    if (fuelType && fuelType !== (existing.fuel_type ?? "")) patch.fuel_type = fuelType;
-    if (transmission && transmission !== (existing.transmission ?? "")) patch.transmission = transmission;
-    if (engineVolume && engineVolume !== (existing.engine_volume ?? "")) patch.engine_volume = engineVolume;
-    if (enginePower && enginePower !== (existing.engine_power ?? "")) patch.engine_power = enginePower;
+    if (fuelType && !existing.fuel_type) patch.fuel_type = fuelType;
+    if (transmission && !existing.transmission) patch.transmission = transmission;
+    if (engineVolume && !existing.engine_volume) patch.engine_volume = engineVolume;
+    if (enginePower && !existing.engine_power) patch.engine_power = enginePower;
 
     if (!dryRun && Object.keys(patch).length) {
       const { error: updErr } = await supabase.from("vehicles").update(patch).eq("id", existing.id);
       if (updErr) throw new Error(updErr.message);
     }
 
-    return { id: existing.id, created: false };
+    return { id: existing.id, created: false, changedFields: Object.keys(patch) };
   }
 
   // Counted as created even on a dry run, so a dry run can answer "how many new cars
   // would this add?" -- the whole reason to run one.
-  if (dryRun) return { id: "", created: true };
+  if (dryRun) return { id: "", created: true, changedFields: [] };
 
   const insertRow: Record<string, unknown> = {
     brand,
@@ -217,7 +219,7 @@ async function findOrCreateVehicleId(args: {
   index.byYear.set(yearKey, created);
   index.anyYear.set(anyYearKey, created);
 
-  return { id: created.id, created: true };
+  return { id: created.id, created: true, changedFields: [] };
 }
 
 async function upsertVehiclePrice(args: {
@@ -315,6 +317,17 @@ export async function POST(req: Request) {
     let pricesInserted = 0;
     let pricesUpdated = 0;
     let variantsTotal = 0;
+    // What the run adds or changes, by name, so a dry run can be reviewed before the real one.
+    const newVehicles: Array<{
+      model: string;
+      packageName: string;
+      priceTry: number;
+      fuel: string;
+      transmission: string;
+      engineVolume: string | null;
+      enginePower: string | null;
+    }> = [];
+    const changedVehicles: Array<{ model: string; packageName: string; fields: string[] }> = [];
 
     const errors: Array<{ variant: string; error: string }> = [];
 
@@ -360,7 +373,20 @@ export async function POST(req: Request) {
           dryRun,
         });
 
-        if (vehicleRef.created) vehiclesCreated += 1;
+        if (vehicleRef.created) {
+          vehiclesCreated += 1;
+          newVehicles.push({
+            model,
+            packageName: e.packageName,
+            priceTry: e.priceTry,
+            fuel: fuelType,
+            transmission,
+            engineVolume,
+            enginePower,
+          });
+        } else if (vehicleRef.changedFields.length) {
+          changedVehicles.push({ model, packageName: e.packageName, fields: vehicleRef.changedFields });
+        }
         // A dry run has no row to hang a price on.
         if (!vehicleRef.id) continue;
 
@@ -399,6 +425,8 @@ export async function POST(req: Request) {
         pricesUpdated,
         dryRun,
         errors,
+        newVehicles,
+        changedVehicles,
       },
       latencyMs: Date.now() - startedAt,
     });

@@ -3,8 +3,8 @@ import { NextResponse } from "next/server";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { chunkForInFilter } from "@/lib/supabase/inFilter";
 import { fetchHtml } from "@/lib/sifiraracal/fetch";
-import { parseBrandPriceListPage } from "@/lib/sifiraracal/priceList";
-import { normalizeKey, slugifyTr } from "@/lib/sifiraracal/text";
+import { brandPriceListSlug, parseBrandPriceListPage } from "@/lib/sifiraracal/priceList";
+import { normalizeKey } from "@/lib/sifiraracal/text";
 
 type VehicleRow = Record<string, unknown>;
 
@@ -278,7 +278,7 @@ async function runSync(req: Request, startedAt: number) {
     if (!brandKey) continue;
 
     if (!brands.has(brandKey)) {
-      const slug = slugifyTr(brandText);
+      const slug = brandPriceListSlug(brandText);
       if (slug) brands.set(brandKey, { brandText, brandSlug: slug });
     }
 

@@ -1,7 +1,22 @@
 import * as cheerio from "cheerio";
 import type { Element } from "domhandler";
 
-import { decodeHtmlEntities } from "./text";
+import { decodeHtmlEntities, slugifyTr } from "./text";
+
+/**
+ * Brands whose price list moved to an address that isn't their own name. The old
+ * address still answers 200 with an empty template, so nothing fails: the brand just
+ * silently gets no prices.
+ */
+const PRICE_LIST_SLUGS: Record<string, string> = {
+  ssangyong: "kgm-ssangyong",
+};
+
+/** "SSANGYONG" -> "kgm-ssangyong", "LAND ROVER" -> "land-rover" */
+export function brandPriceListSlug(brand: string): string {
+  const slug = slugifyTr(brand);
+  return PRICE_LIST_SLUGS[slug] ?? slug;
+}
 
 export type BrandPriceListEntry = {
   /** Model name as printed in the "<Model> Fiyat Listesi" heading, e.g. "Jumpy Panelvan". */
@@ -77,6 +92,18 @@ export function extractEnginePowerHp(text: string): string | null {
   const n = Number(m[1]);
   if (!Number.isFinite(n)) return null;
   return `${Math.trunc(n)} HP`;
+}
+
+/**
+ * Power as the package name states it: "TFSI 110 kW S tronic" -> "110 kW",
+ * "1.6L 180 PS DCT" -> "180 HP". kW wins when both appear ("83 kW/113 HP").
+ * Battery sizes ("44 kWh") are not power and don't match.
+ */
+export function extractEnginePowerFromName(packageName: string): string | null {
+  const t = cleanText(packageName);
+  const kw = t.match(/\b(\d{2,4})(?:[.,]\d+)?\s*kW\b/i);
+  if (kw) return `${Number(kw[1])} kW`;
+  return extractEnginePowerHp(t);
 }
 
 /**
@@ -201,9 +228,11 @@ export function parseBrandPriceListPage(html: string): BrandPriceListEntry[] {
         model,
         packageName,
         engineVolume: extractEngineVolume(packageName),
+        // The name first: the "Güç" column mixes units (an Avenger listed as 25 kW, an
+        // A3 "110 kW" as 110 HP), while the name carries what the dealer sells.
         enginePower:
-          (iPower >= 0 ? parseEnginePower(cells[iPower] ?? "", fuel) : null) ??
-          extractEnginePowerHp(packageName),
+          extractEnginePowerFromName(packageName) ??
+          (iPower >= 0 ? parseEnginePower(cells[iPower] ?? "", fuel) : null),
         transmission,
         fuel,
         priceTry,
