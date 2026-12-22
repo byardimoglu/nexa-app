@@ -71,13 +71,14 @@ export function normalizeFuelType(text: string): string {
  * The price list used to publish a dedicated cc column; the current layout replaced
  * it with power, so the package name is the only place displacement survives. Names
  * carry other decimals too -- "9.5m3" is a van's cargo volume, not an engine -- so
- * candidates are taken in order and the first plausible displacement wins. Electric
+ * numbers followed by m3/m³ are skipped and the first plausible displacement wins.
+ * Without that skip, "5+1, 7.6m3, 2.0L EcoBlue" read as a 7.6-litre engine. Electric
  * variants and Mercedes-style names ("AMG 220 4MATIC") legitimately have none.
  */
 export function extractEngineVolume(packageName: string): string | null {
   const t = cleanText(packageName);
 
-  for (const m of t.matchAll(/(?:^|[\s(])(\d\.\d)(?![\d.])/g)) {
+  for (const m of t.matchAll(/(?:^|[\s(])(\d\.\d)(?![\d.])(?!\s*m[3³])/gi)) {
     const liters = Number(m[1]);
     if (liters >= 0.6 && liters <= 8.0) return m[1] ?? null;
   }
