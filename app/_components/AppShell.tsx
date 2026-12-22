@@ -18,6 +18,7 @@ const NAV_GROUPS: ReadonlyArray<{ label: string; items: ReadonlyArray<NavItem> }
     label: "Satış",
     items: [
       ["/dashboard", "Özet"],
+      ["/jobs", "İş takibi"],
       ["/price-researches", "Taslaklar"],
       ["/offers", "Teklifler"],
       ["/opportunities", "Fırsatlar"],

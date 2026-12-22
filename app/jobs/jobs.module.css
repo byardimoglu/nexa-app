@@ -1,0 +1,518 @@
+/*
+ * İş takibi. Renkler ve yüzeyler panelUi .page değişkenlerinden gelir (açık/koyu tema).
+ * Mobil düzen sayfa genişliğine bakar (panelUi'deki "panel" container'ı).
+ */
+
+.chipCount {
+  margin-left: 8px;
+  font-size: 12.5px;
+  opacity: 0.8;
+}
+
+.strongNum {
+  color: var(--p-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ---------- İş kartı ---------- */
+
+.job {
+  background: var(--p-surface);
+  border: 1px solid var(--p-border);
+  border-radius: 14px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.jobClosed {
+  background: var(--p-bg);
+}
+
+.jobClosed .steps {
+  opacity: 0.55;
+}
+
+.jobHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.jobTitleBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.jobTitle {
+  margin: 0;
+  font-family: var(--font-space-grotesk), system-ui, sans-serif;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.jobMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 13px;
+  color: var(--p-muted);
+}
+
+.customer {
+  color: var(--p-text-2);
+  font-weight: 600;
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.offerLink {
+  color: var(--p-link);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.offerLink:hover {
+  text-decoration: underline;
+}
+
+.editBtn {
+  flex: none;
+  height: 38px;
+}
+
+/* ---------- Adım çubuğu ---------- */
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--n, 7), minmax(0, 1fr));
+}
+
+.step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  min-width: 0;
+}
+
+/* Bir önceki adıma bağlanan çizgi. */
+.step::before {
+  content: "";
+  position: absolute;
+  top: 14px;
+  left: -50%;
+  right: 50%;
+  height: 2px;
+  background: var(--p-border-strong);
+}
+
+.step:first-child::before {
+  display: none;
+}
+
+.stepDone::before {
+  background: var(--p-primary);
+}
+
+.dot {
+  position: relative;
+  z-index: 1;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--p-border-strong);
+  background: var(--p-surface);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.dot:hover:not(:disabled) {
+  border-color: var(--p-primary);
+}
+
+.dot:disabled {
+  cursor: default;
+}
+
+.dot:focus-visible {
+  outline: 2px solid var(--p-primary);
+  outline-offset: 3px;
+}
+
+.stepDone .dot {
+  background: var(--p-primary);
+  border-color: var(--p-primary);
+}
+
+.stepNext .dot {
+  border-color: var(--p-primary);
+  box-shadow: 0 0 0 4px var(--p-info-bg);
+}
+
+.stepLabel {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--p-muted);
+  overflow-wrap: anywhere;
+}
+
+.stepDone .stepLabel {
+  color: var(--p-text-2);
+}
+
+.stepNext .stepLabel {
+  color: var(--p-text);
+  font-weight: 700;
+}
+
+.stepDate {
+  min-height: 15px;
+  font-size: 11.5px;
+  color: var(--p-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Uyarı bandı ---------- */
+
+.band {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.bandLink {
+  color: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* ---------- Kart altı: durum, yapılacak, ücret ---------- */
+
+.jobFoot {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 10px 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--p-border);
+}
+
+.nowBox {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.now {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.since {
+  color: var(--p-muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.todo {
+  font-size: 13.5px;
+  color: var(--p-text-2);
+}
+
+.due {
+  color: var(--p-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dueToday {
+  color: var(--p-text);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.late {
+  color: var(--p-warn-fg);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.noteText {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--p-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.feeBox {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.tagMuted {
+  background: var(--p-hover);
+  color: var(--p-muted);
+}
+
+.feeAmount {
+  font-size: 19px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Takipte olmayan teklifler ---------- */
+
+.suggest {
+  border: 1.5px dashed var(--p-border-strong);
+  border-radius: 14px;
+  padding: 14px 16px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.suggestHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.suggestList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.suggestRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--p-border);
+}
+
+.suggestRow:first-child {
+  border-top: 0;
+}
+
+.suggestText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.suggestBtn {
+  flex: none;
+  height: 38px;
+}
+
+/* ---------- Düzenleme penceresi ---------- */
+
+.sheet {
+  width: min(680px, 100%);
+}
+
+.sheetSection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--p-border);
+}
+
+.select {
+  max-width: none;
+  padding: 0 10px;
+}
+
+.hint {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--p-muted);
+}
+
+.customerRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.customerRow > button:last-child:not(.customerBtn) {
+  align-self: center;
+}
+
+.customerBtn {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+}
+
+.clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stepRows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.stepRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-height: 52px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--p-border);
+}
+
+.stepRow:last-child {
+  border-bottom: 0;
+}
+
+.stepCheck {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stepCheck input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--p-primary);
+  cursor: pointer;
+}
+
+.stepCheck input:disabled {
+  cursor: default;
+}
+
+.dateInput {
+  width: 170px;
+  height: 40px;
+}
+
+.sheetFoot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--p-border);
+}
+
+.footActions {
+  display: flex;
+  gap: 8px;
+}
+
+/* ---------- Mobil ---------- */
+
+@container panel (max-width: 640px) {
+  .job {
+    padding: 14px;
+    gap: 14px;
+  }
+
+  .jobHead {
+    flex-direction: column;
+  }
+
+  .editBtn {
+    width: 100%;
+  }
+
+  .customer {
+    max-width: 100%;
+  }
+
+  .dot {
+    width: 26px;
+    height: 26px;
+  }
+
+  .step::before {
+    top: 12px;
+  }
+
+  .stepLabel {
+    font-size: 10.5px;
+  }
+
+  .stepDate {
+    font-size: 10.5px;
+  }
+
+  .jobFoot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .feeBox {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .suggestRow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sheetFoot {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .footActions > * {
+    flex: 1;
+  }
+
+  .dateInput {
+    width: 100%;
+  }
+}
