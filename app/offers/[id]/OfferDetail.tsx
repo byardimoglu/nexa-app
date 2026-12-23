@@ -1205,7 +1205,7 @@ export function OfferDetail(
       });
 
       const json = (await res.json().catch(() => null)) as
-        | { ok: true }
+        | { ok: true; warning?: string }
         | { ok: false; error: string }
         | null;
       if (!json) throw new Error("Invalid response");
@@ -1213,6 +1213,11 @@ export function OfferDetail(
 
       const fresh = await fetchDetail();
       setState({ status: "success", data: fresh });
+      // Teklif kaydedildi ama taslağa yazılamadıysa sessiz kalmasın.
+      if (json.warning) {
+        setSaveState({ status: "error", message: json.warning });
+        return;
+      }
       setSaveState({ status: "saved", at: Date.now() });
     } catch (error) {
       setSaveState({

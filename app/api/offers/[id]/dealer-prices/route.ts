@@ -4,7 +4,10 @@ import {
   isMissingRowVehicleColumn,
   normalizeDealerQuoteRows,
   recomputeOfferAggregates,
+  replaceOfferDealerPrices,
+  replaceResearchQuotes,
   rowVehicleMigrationMessage,
+  syncResearchHeaderFromQuotes,
   type DealerQuoteInput,
 } from "@/lib/offers/server";
 import { createSupabaseClient } from "@/lib/supabase/client";
@@ -61,7 +64,7 @@ export async function POST(
 
   const offerRes = await supabase
     .from("offers")
-    .select("id,vehicle_id")
+    .select("id,vehicle_id,source_research_id")
     .eq("id", offerId)
     .maybeSingle();
 
@@ -100,24 +103,25 @@ export async function POST(
     );
   }
 
-  const delRes = await supabase.from("offer_dealer_prices").delete().eq("offer_id", offerId);
-  if (delRes.error) {
+  const writeRes = await replaceOfferDealerPrices(supabase, offerId, normalized.rows);
+  if (!writeRes.ok) {
     return NextResponse.json(
-      { ok: false, error: errorMessage(delRes.error.message), latencyMs: Date.now() - startedAt },
+      { ok: false, error: errorMessage(writeRes.error), latencyMs: Date.now() - startedAt },
       { status: 500 },
     );
   }
 
-  if (normalized.rows.length > 0) {
-    const insertRes = await supabase
-      .from("offer_dealer_prices")
-      .insert(normalized.rows.map((row) => ({ ...row, offer_id: offerId })));
-
-    if (insertRes.error) {
-      return NextResponse.json(
-        { ok: false, error: errorMessage(insertRes.error.message), latencyMs: Date.now() - startedAt },
-        { status: 500 },
-      );
+  // Teklif bir taslaktan geldiyse aynı satırlar taslağa da yazılır; böylece
+  // taslak açıldığında teklifte yapılan değişiklik orada da görünür.
+  let warning: string | undefined;
+  const sourceResearchId =
+    typeof offerRes.data.source_research_id === "string" ? offerRes.data.source_research_id : "";
+  if (sourceResearchId) {
+    const mirrorRes = await replaceResearchQuotes(supabase, sourceResearchId, normalized.rows);
+    if (mirrorRes.ok) {
+      await syncResearchHeaderFromQuotes(supabase, sourceResearchId);
+    } else {
+      warning = `Teklif kaydedildi ama taslağa yazılamadı: ${errorMessage(mirrorRes.error)}`;
     }
   }
 
@@ -133,6 +137,7 @@ export async function POST(
     ok: true,
     offer: recomputed.data.offer,
     offerDealerPrices: recomputed.data.offerDealerPrices,
+    warning,
     latencyMs: Date.now() - startedAt,
   });
 }

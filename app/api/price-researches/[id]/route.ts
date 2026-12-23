@@ -3,8 +3,11 @@ import { NextResponse } from "next/server";
 import { isValidConsultancyRate } from "@/lib/offers/calc";
 import {
   consultancyRateMigrationMessage,
+  fetchLinkedOffer,
   fetchRowVehicles,
   isMissingConsultancyRateColumn,
+  isOfferOpenForPrices,
+  type LinkedOffer,
 } from "@/lib/offers/server";
 import { createSupabaseClient } from "@/lib/supabase/client";
 
@@ -61,18 +64,13 @@ export async function GET(
     );
   }
 
-  let hasLinkedOffer = false;
+  let linkedOffer: LinkedOffer | null = null;
   try {
-    const offerRes = await supabase
-      .from("offers")
-      .select("id")
-      .eq("source_research_id", id)
-      .limit(1)
-      .maybeSingle();
-    if (!offerRes.error && offerRes.data) hasLinkedOffer = true;
+    linkedOffer = await fetchLinkedOffer(supabase, id);
   } catch {
     // ignore
   }
+  const hasLinkedOffer = linkedOffer !== null;
 
   const currentStatus = getString(researchRes.data, "status");
   if (isConvertedStatus(currentStatus) && !hasLinkedOffer) {
@@ -128,8 +126,29 @@ export async function GET(
     );
   }
 
+  const locked = isConvertedStatus(getString(researchRes.data, "status")) && hasLinkedOffer;
+
+  // Çevrildikten sonra teklif esas kayıttır: teklif ekranında değiştirilen
+  // fiyatlar taslakta da görünsün ve "Teklifi güncelle" onları ezmesin diye
+  // satırlar teklifin güncel bayi fiyatlarından okunur.
+  let quoteRows = (quotesRes.data ?? []) as Array<Record<string, unknown>>;
+  if (locked && linkedOffer) {
+    const offerRowsRes = await supabase
+      .from("offer_dealer_prices")
+      .select("*")
+      .eq("offer_id", linkedOffer.id)
+      .order("created_at", { ascending: true });
+    const offerRows = (offerRowsRes.data ?? []) as Array<Record<string, unknown>>;
+    if (!offerRowsRes.error && offerRows.length) {
+      // Araç bilgisi satıra taşınmadan önce yazılmış eski satırlar başlıktaki aracı alır.
+      quoteRows = offerRows.map((row) =>
+        getString(row, "vehicle_id") || !vehicleId ? row : { ...row, vehicle_id: vehicleId },
+      );
+    }
+  }
+
   const dealerIds = Array.from(
-    new Set((quotesRes.data ?? []).map((q) => getString(q, "dealer_id")).filter(Boolean)),
+    new Set(quoteRows.map((q) => getString(q, "dealer_id")).filter(Boolean)),
   );
 
   let dealers: unknown[] = [];
@@ -146,11 +165,7 @@ export async function GET(
 
   // Each quote row carries its own vehicle, so a draft can cover several
   // different brands/models at once.
-  const rowVehiclesRes = await fetchRowVehicles(
-    supabase,
-    (quotesRes.data ?? []) as Array<Record<string, unknown>>,
-    vehicleId,
-  );
+  const rowVehiclesRes = await fetchRowVehicles(supabase, quoteRows, vehicleId);
   if (!rowVehiclesRes.ok) {
     return NextResponse.json(
       { ok: false, error: rowVehiclesRes.error, latencyMs: Date.now() - startedAt },
@@ -163,10 +178,13 @@ export async function GET(
     research: researchRes.data,
     customer: customerRes.data ?? null,
     vehicle: vehicleRes.data ?? null,
-    quotes: quotesRes.data ?? [],
+    quotes: quoteRows,
     vehicles: rowVehiclesRes.vehicles,
     dealers,
-    locked: isConvertedStatus(getString(researchRes.data, "status")) && hasLinkedOffer,
+    locked,
+    offer: linkedOffer,
+    // Kilitli taslağa yine de bayi fiyatı eklenebilir mi (teklif Taslak / Gönderildi)?
+    offerOpen: locked && linkedOffer !== null && isOfferOpenForPrices(linkedOffer.status),
     latencyMs: Date.now() - startedAt,
   });
 }

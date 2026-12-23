@@ -51,6 +51,9 @@ type DetailOk = {
   vehicles: Row[];
   dealers: Row[];
   locked: boolean;
+  offer?: { id: string; offer_no: string; status: string } | null;
+  /** Teklife çevrilmiş ama teklif Taslak / Gönderildi: bayi fiyatı eklenebilir. */
+  offerOpen?: boolean;
 };
 
 type DetailApi = DetailOk | ApiErr;
@@ -131,6 +134,14 @@ export default function Page() {
     | { status: "error"; message: string }
   >({ status: "idle" });
 
+  // Teklife çevrilmiş taslakta yeni bayi fiyatını teklife aktarma.
+  const [offerUpdate, setOfferUpdate] = useState<
+    | { status: "idle" }
+    | { status: "saving" }
+    | { status: "done"; offerNo: string; wasSent: boolean }
+    | { status: "error"; message: string }
+  >({ status: "idle" });
+
   async function fetchDetail() {
     const res = await fetch(`/api/price-researches/${id}`, { cache: "no-store" });
     const json = (await res.json().catch(() => null)) as DetailApi | null;
@@ -188,6 +199,10 @@ export default function Page() {
   }, [id]);
 
   const locked = state.status === "success" ? state.data.locked : false;
+  const offerOpen = locked && state.status === "success" && state.data.offerOpen === true;
+  // Başlık (müşteri, oran, not) çevrilince kilitlenir; bayi satırları teklif
+  // onaylanana ya da reddedilene kadar açık kalır.
+  const rowsLocked = locked && !offerOpen;
 
   // Veritabanında oran kolonu yoksa (scripts/sql/consultancy_rate.sql çalışmadıysa)
   // oran gösterilir ama değiştirilemez.
@@ -297,6 +312,25 @@ export default function Page() {
     }
   }
 
+  async function onUpdateOffer() {
+    if (!offerOpen || offerUpdate.status === "saving") return;
+    setSaveError(null);
+    setSaveOk(null);
+    setOfferUpdate({ status: "saving" });
+    try {
+      await saveRowsCore();
+      const offer = state.status === "success" ? state.data.offer : null;
+      await fetchDetail();
+      setOfferUpdate({
+        status: "done",
+        offerNo: offer?.offer_no ?? "",
+        wasSent: (offer?.status ?? "").toLowerCase() === "sent",
+      });
+    } catch (e) {
+      setOfferUpdate({ status: "error", message: e instanceof Error ? e.message : "Unknown error" });
+    }
+  }
+
   async function onConvert() {
     setConvertState({ status: "converting" });
     try {
@@ -359,7 +393,53 @@ export default function Page() {
   const converting = convertState.status === "converting";
   const saveDisabled = locked || saveBusy || converting;
   const convertDisabled = locked || converting;
+  // Bu oturumda çevrildiyse dönen teklif, daha önce çevrildiyse bağlı teklif.
+  const linkedOffer =
+    convertState.status === "done"
+      ? { id: convertState.offerId, no: convertState.offerNo }
+      : locked && state.data.offer
+        ? { id: state.data.offer.id, no: state.data.offer.offer_no }
+        : null;
   const saveTitle = locked ? "Teklife çevrildiği için kilitli" : "Başlık + fiyat satırları birlikte kaydedilir";
+  const offerStatus = (state.data.offer?.status ?? "").toLowerCase();
+  const offerClosedText =
+    offerStatus === "approved"
+      ? "Teklif onaylandığı için taslaktan fiyat eklenemez."
+      : offerStatus === "rejected"
+        ? "Teklif reddedildiği için taslaktan fiyat eklenemez."
+        : "Bu taslak teklife çevrildi; düzenleme kapalı.";
+  const updating = offerUpdate.status === "saving";
+
+  const updateButton = (extraClass = "") => (
+    <button
+      className={`${ui.btn} ${ui.btnPrimary}${extraClass ? ` ${extraClass}` : ""}`}
+      type="button"
+      disabled={updating}
+      onClick={() => void onUpdateOffer()}
+      title="Bayi satırlarını kaydeder ve aynı teklifi yeniden hesaplar; teklif numarası değişmez."
+    >
+      {updating ? "Güncelleniyor…" : "Teklifi güncelle"}
+    </button>
+  );
+
+  const offerUpdateAlerts =
+    offerUpdate.status === "done" ? (
+      <>
+        <div className="nexa-alert is-success">
+          Teklif güncellendi{offerUpdate.offerNo ? <>: <strong>{offerUpdate.offerNo}</strong></> : null}
+        </div>
+        {offerUpdate.wasSent ? (
+          <div className="nexa-alert is-warning">
+            Teklif &quot;Müşteriye gönderildi&quot; durumunda. Müşteriye ilettiyseniz elindeki dosya eski fiyatları
+            gösteriyor; güncel hâlini yeniden gönderin.
+          </div>
+        ) : null}
+      </>
+    ) : offerUpdate.status === "error" ? (
+      <div className="nexa-alert is-error" role="alert">
+        {offerUpdate.message}
+      </div>
+    ) : null;
   const advantageOk = hasAdvantage(totals.totalAdvantage);
 
   const checks: Array<{ ok: boolean; label: string; state: string }> = [
@@ -453,41 +533,65 @@ export default function Page() {
               {headerCustomerId ? ` · ${customerName}` : ""}
             </h1>
             <span className={researchStatusClass(savedStatus)}>{researchStatusLabel(savedStatus)}</span>
-            {locked ? <span className={`${ui.badge} ${ui.badgeWarn}`}>Kilitli</span> : null}
+            {rowsLocked ? <span className={`${ui.badge} ${ui.badgeWarn}`}>Kilitli</span> : null}
           </div>
           <span className={ui.meta}>
             {[
               createdAt ? `${createdAt} tarihinde oluşturuldu` : "",
               `${totals.groupCount} araç tipi · ${facts.pricedQuotes} bayi fiyatı`,
-              locked ? "teklife çevrildiği için düzenlenemez" : "",
+              offerOpen
+                ? "teklife çevrildi; yalnız bayi fiyatları değiştirilebilir"
+                : locked
+                  ? "teklife çevrildiği için düzenlenemez"
+                  : "",
             ]
               .filter(Boolean)
               .join(" · ")}
           </span>
         </div>
         <div className={ui.actions}>
-          <button
-            className={`${ui.btn} ${ui.btnSecondary}`}
-            type="button"
-            disabled={saveDisabled}
-            onClick={() => void onSaveAll()}
-            title={saveTitle}
-          >
-            {saveBusy ? "Kaydediliyor…" : "Kaydet"}
-          </button>
-          <button
-            className={`${ui.btn} ${ui.btnPrimary}`}
-            type="button"
-            disabled={convertDisabled}
-            onClick={() => void onConvert()}
-          >
-            {converting ? "Çevriliyor…" : "Teklife çevir"}
-          </button>
+          {offerOpen ? null : (
+            <button
+              className={`${ui.btn} ${ui.btnSecondary}`}
+              type="button"
+              disabled={saveDisabled}
+              onClick={() => void onSaveAll()}
+              title={saveTitle}
+            >
+              {saveBusy ? "Kaydediliyor…" : "Kaydet"}
+            </button>
+          )}
+          {linkedOffer && offerOpen ? (
+            <>
+              <Link href={`/offers/${linkedOffer.id}`} className={`${ui.btn} ${ui.btnSecondary}`}>
+                Teklife git
+              </Link>
+              {updateButton()}
+            </>
+          ) : linkedOffer ? (
+            <Link href={`/offers/${linkedOffer.id}`} className={`${ui.btn} ${ui.btnPrimary}`}>
+              Teklife git
+            </Link>
+          ) : (
+            <button
+              className={`${ui.btn} ${ui.btnPrimary}`}
+              type="button"
+              disabled={convertDisabled}
+              onClick={() => void onConvert()}
+            >
+              {converting ? "Çevriliyor…" : "Teklife çevir"}
+            </button>
+          )}
         </div>
       </div>
 
-      {saveOk || saveError || convertState.status === "done" || convertState.status === "error" ? (
+      {saveOk ||
+      saveError ||
+      convertState.status === "done" ||
+      convertState.status === "error" ||
+      offerUpdateAlerts ? (
         <div className={s.alerts} role="status">
+          {offerUpdateAlerts}
           {saveOk ? <div className="nexa-alert is-success">{saveOk}</div> : null}
           {saveError ? <div className="nexa-alert is-error">{saveError}</div> : null}
           {convertState.status === "done" ? (
@@ -681,8 +785,11 @@ export default function Page() {
           rows={rows}
           vehicles={vehiclesAll}
           dealers={dealersAll}
-          disabled={locked}
-          onChange={setRows}
+          disabled={rowsLocked || offerUpdate.status === "saving"}
+          onChange={(next) => {
+            setRows(next);
+            if (offerUpdate.status === "done") setOfferUpdate({ status: "idle" });
+          }}
         />
       </section>
 
@@ -813,7 +920,7 @@ export default function Page() {
       <section className={s.convertBar} aria-labelledby="h-cevir">
         <div className={s.convertMain}>
           <h2 id="h-cevir" className={s.checkTitle}>
-            Teklife çevirmeden önce
+            {offerOpen ? "Teklifi güncellemeden önce" : "Teklife çevirmeden önce"}
           </h2>
           <ul className={`${s.checkList} ${s.checkGrid}`}>
             {checks.map((c) => (
@@ -837,18 +944,51 @@ export default function Page() {
           </ul>
         </div>
         <div className={s.convertSide}>
-          <button
-            className={`${ui.btn} ${ui.btnPrimary} ${s.convertBtn}`}
-            type="button"
-            disabled={convertDisabled}
-            onClick={() => void onConvert()}
-          >
-            {converting ? "Çevriliyor…" : "Teklife çevir"}
-          </button>
+          {linkedOffer && offerOpen ? (
+            <div className={s.convertBtns}>
+              <Link href={`/offers/${linkedOffer.id}`} className={`${ui.btn} ${ui.btnSecondary} ${s.convertBtn}`}>
+                Teklife git
+              </Link>
+              {updateButton(s.convertBtn)}
+            </div>
+          ) : linkedOffer ? (
+            <div className={s.convertBtns}>
+              <button className={`${ui.btn} ${ui.btnSecondary} ${s.convertBtn}`} type="button" disabled>
+                Teklife çevrildi
+              </button>
+              <Link href={`/offers/${linkedOffer.id}`} className={`${ui.btn} ${ui.btnPrimary} ${s.convertBtn}`}>
+                Teklife git
+              </Link>
+            </div>
+          ) : (
+            <button
+              className={`${ui.btn} ${ui.btnPrimary} ${s.convertBtn}`}
+              type="button"
+              disabled={convertDisabled}
+              onClick={() => void onConvert()}
+            >
+              {converting ? "Çevriliyor…" : "Teklife çevir"}
+            </button>
+          )}
+          {convertState.status === "error" ? (
+            <div className="nexa-alert is-error" role="alert">
+              {convertState.message}
+            </div>
+          ) : null}
+          {convertState.status === "done" && convertState.warning ? (
+            <div className="nexa-alert is-warning">{convertState.warning}</div>
+          ) : null}
+          {offerUpdateAlerts}
           <span className={ui.note}>
-            {locked
-              ? "Bu taslak teklife çevrildi; düzenleme kapalı."
-              : "Çevirmeden önce taslak kaydedilir; çevirince taslak kilitlenir ve fiyatlar teklife aktarılır."}
+            {linkedOffer && offerOpen
+              ? `${linkedOffer.no ? `${linkedOffer.no} numaralı teklife bağlı. ` : ""}Yeni bayi fiyatı ekleyip "Teklifi güncelle"ye basın; aynı teklif yeniden hesaplanır, numarası değişmez.`
+              : linkedOffer && locked
+                ? `${linkedOffer.no ? `${linkedOffer.no} numaralı teklif. ` : ""}${offerClosedText}`
+                : linkedOffer
+                  ? `${linkedOffer.no ? `${linkedOffer.no} numaralı teklif oluşturuldu; ` : "Bu taslak teklife çevrildi; "}taslak kilitlendi.`
+                  : locked
+                    ? offerClosedText
+                    : "Çevirmeden önce taslak kaydedilir; çevirince taslak kilitlenir ve fiyatlar teklife aktarılır."}
           </span>
         </div>
       </section>

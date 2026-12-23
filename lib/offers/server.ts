@@ -347,6 +347,84 @@ export function markCheapestPerVehicle(
   return rows.map((row, index) => ({ ...row, is_selected: selected.has(index) }));
 }
 
+/** Taslaktan oluşturulmuş teklif: numarası ve durumu. */
+export type LinkedOffer = { id: string; offer_no: string; status: string };
+
+/** Taslağın teklife çevrilmiş hâli; yoksa ya da okunamazsa null. */
+export async function fetchLinkedOffer(supabase: Supabase, researchId: string): Promise<LinkedOffer | null> {
+  const res = await supabase
+    .from("offers")
+    .select("id, offer_no, status")
+    .eq("source_research_id", researchId)
+    .limit(1)
+    .maybeSingle();
+  if (res.error || !res.data) return null;
+  return {
+    id: String(res.data.id),
+    offer_no: getString(res.data, "offer_no"),
+    status: getString(res.data, "status"),
+  };
+}
+
+/**
+ * Teklife çevrilmiş taslağa yeni bayi fiyatı yalnızca teklif "Taslak" ya da
+ * "Müşteriye gönderildi" durumundayken eklenir. Onaylanan teklifte fiyat
+ * değişirse gelir ve danışmanlık raporları geriye dönük değişirdi.
+ */
+export function isOfferOpenForPrices(status: string): boolean {
+  const s = status.trim().toLowerCase();
+  return s === "" || s === "draft" || s === "sent";
+}
+
+export function offerClosedForPricesMessage(status: string): string {
+  const s = status.trim().toLowerCase();
+  const state = s === "approved" ? "onaylandığı" : s === "rejected" ? "reddedildiği" : "kapandığı";
+  return `Teklif ${state} için taslaktan fiyat eklenemez.`;
+}
+
+/** Teklifin bütün bayi satırlarını verilen satırlarla değiştirir (sil + ekle). */
+export async function replaceOfferDealerPrices(
+  supabase: Supabase,
+  offerId: string,
+  rows: NormalizedDealerQuote[],
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const delRes = await supabase.from("offer_dealer_prices").delete().eq("offer_id", offerId);
+  if (delRes.error) return { ok: false, error: delRes.error.message };
+
+  if (rows.length > 0) {
+    const insertRes = await supabase
+      .from("offer_dealer_prices")
+      .insert(rows.map((row) => ({ ...row, offer_id: offerId })));
+    if (insertRes.error) return { ok: false, error: insertRes.error.message };
+  }
+
+  return { ok: true };
+}
+
+/** Taslağın bütün bayi satırlarını verilen satırlarla değiştirir (sil + ekle). */
+export async function replaceResearchQuotes(
+  supabase: Supabase,
+  researchId: string,
+  rows: NormalizedDealerQuote[],
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const delRes = await supabase.from("price_research_dealer_quotes").delete().eq("research_id", researchId);
+  if (delRes.error) return { ok: false, error: delRes.error.message };
+
+  if (rows.length > 0) {
+    const insertRes = await supabase.from("price_research_dealer_quotes").insert(
+      rows.map((row) => {
+        // Drafts keep cash and credit separately; there is no single-price column.
+        const { dealer_price, ...quote } = row;
+        void dealer_price;
+        return { ...quote, research_id: researchId };
+      }),
+    );
+    if (insertRes.error) return { ok: false, error: insertRes.error.message };
+  }
+
+  return { ok: true };
+}
+
 /**
  * Mirrors the quote rows onto the draft header (primary vehicle, total count,
  * its reference price) so list screens and the conversion keep a usable
