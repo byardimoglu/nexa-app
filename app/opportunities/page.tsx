@@ -425,7 +425,9 @@ export default function Page() {
       nextOffset = j.nextOffset ?? null;
     }
 
-    const vehiclesSorted = [...allVehicles].sort((a, b) =>
+    // Sayfalama sırasında aynı araç iki kez gelirse React seçenek listesinde eski satırları bırakıyor.
+    const uniqueVehicles = Array.from(new Map(allVehicles.map((v) => [String(v.id), v])).values());
+    const vehiclesSorted = [...uniqueVehicles].sort((a, b) =>
       normalizeForCompare(vehicleOptionLabel(a)).localeCompare(normalizeForCompare(vehicleOptionLabel(b)), "tr-TR"),
     );
 

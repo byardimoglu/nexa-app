@@ -68,7 +68,10 @@ export async function GET(req: Request) {
   let query = supabase
     .from("vehicles")
     .select("*", { count: "exact" })
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    // Toplu içe aktarılan araçlar aynı created_at değerini paylaşıyor; ikinci anahtar olmadan
+    // sayfalar arasında aynı satır iki kez gelir, bazıları hiç gelmez.
+    .order("id", { ascending: true });
 
   if (q) {
     // Defensive: avoid breaking PostgREST `or` parsing on commas/parens.

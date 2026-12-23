@@ -72,6 +72,7 @@ async function fetchAllVehicles(args: {
       .from("vehicles")
       .select("id,brand,model,model_year,package_name,fuel_type,transmission")
       .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
       .range(from, to);
 
     if (brandFilter) q = q.eq("brand", brandFilter);

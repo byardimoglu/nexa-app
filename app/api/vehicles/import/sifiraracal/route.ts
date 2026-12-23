@@ -89,6 +89,7 @@ async function fetchExistingIndex(args: {
       .select("id,brand,model,model_year,package_name,fuel_type,transmission,engine_volume,engine_power")
       .eq("brand", brand)
       .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
       .range(from, from + pageSize - 1);
 
     if (error) throw new Error(error.message);

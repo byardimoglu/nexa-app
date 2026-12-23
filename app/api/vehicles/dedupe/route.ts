@@ -75,6 +75,7 @@ async function fetchAllVehicles(args: {
       .from("vehicles")
       .select("id,brand,model,model_year,package_name,fuel_type,transmission,engine_volume,engine_power,created_at")
       .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
       .range(from, to);
 
     if (error) throw new Error(error.message);
