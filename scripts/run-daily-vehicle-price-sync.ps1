@@ -107,6 +107,26 @@ try {
     Write-Log "Vehicle photo fill failed: $($_.Exception.Message)"
   }
 
+  # Empty engine volume and power, from the package name and the sifiraracal.com model page.
+  # Only empty fields are written; a failure here does not fail the price sync either.
+  try {
+    $specsUrl = "$($BaseUrl.TrimEnd('/'))/api/vehicles/fill-specs"
+    Write-Log "Filling missing engine volume/power: $specsUrl"
+    $specs = Invoke-RestMethod -Method Post -Uri $specsUrl -Headers $headers -ContentType 'application/json' -Body '{}' -TimeoutSec $TimeoutSec
+    if ($specs -and $specs.ok) {
+      $s = $specs.summary
+      Write-Log ("Vehicle specs: volumeMissing {0}->{1} powerMissing {2}->{3} changes={4} errors={5}" -f $s.missingBefore.engine_volume, $s.missingAfter.engine_volume, $s.missingBefore.engine_power, $s.missingAfter.engine_power, @($s.changes).Count, @($s.errors).Count)
+      foreach ($c in @($s.changes)) { Write-Log ("  {0} {1}={2} ({3}) id={4}" -f $c.vehicle, $c.field, $c.value, $c.source, $c.id) }
+      foreach ($c in @($s.conflicts)) { Write-Log ("  NOT WRITTEN {0}: site says {1}, our rows with the same engine {2} id={3}" -f $c.vehicle, $c.siteValue, ($c.ourRows | ConvertTo-Json -Compress), $c.id) }
+      if (@($s.errors).Count) { Write-Log ("Spec errors: " + ($s.errors | ConvertTo-Json -Compress -Depth 4)) }
+    } else {
+      $specsError = if ($specs -and $specs.error) { [string]$specs.error } else { 'empty response' }
+      Write-Log "Vehicle spec fill failed: $specsError"
+    }
+  } catch {
+    Write-Log "Vehicle spec fill failed: $($_.Exception.Message)"
+  }
+
   exit 0
 } catch {
   $message = $_.Exception.Message

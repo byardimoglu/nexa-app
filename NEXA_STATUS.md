@@ -86,6 +86,12 @@ Tarih: 2026-01-28
   - Günlük senkron sonrası `/api/vehicle-images/fill`: eksik modelin fotoğrafı sifiraracal.com marka sayfasındaki
     kendi kartından alınır. Yalnızca birebir ad eşleşmesi; var olan fotoğrafın üzerine yazmaz.
   - Sitede fotoğrafı olmayanlar için araç kartında "Fotoğraf yükle" (`/api/vehicle-images/upload`).
+- 2026-12-23: boş motor hacmi ve motor gücü her gün dolduruluyor (`/api/vehicles/fill-specs`, günlük senkrondan sonra):
+  - Önce paket adından; sonra sifiraracal.com model sayfasındaki paket kartından (fiyat listesinde hacim yok).
+  - Model sayfası elektriklilerde 0 cc/0 hp, hibritlerde yalnızca benzinli motorun gücünü veriyor; bunlar alınmıyor.
+  - Model sayfasının hacmi, aynı marka/yakıt/motor tipi/güçteki kayıtlarımızın çoğunluğuyla çelişirse yazılmıyor,
+    günlük kayda "NOT WRITTEN" diye düşüyor. Dolu alana hiç yazılmıyor.
+  - İlk çalıştırma: hacmi eksik 253→59, gücü eksik 287→113, ÖTV belirsiz 230→94 (değişiklik listesi `tmp/`).
 
 ## Önerilen Sıralama
 1) Müşteri CRUD + Araç CRUD
