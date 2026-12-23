@@ -43,7 +43,16 @@ export default function PlakasizLogo(props: {
           flex: "none",
         }}
       >
-        <span style={{ width: Math.round(plateW * 0.25), background: band }} />
+        {/* Şerit arka plan rengiyle çizildiği için tarayıcı baskıda (PDF) onu
+            atlıyordu; exact ile mavi şerit PDF'te de kalır. */}
+        <span
+          style={{
+            width: Math.round(plateW * 0.25),
+            background: band,
+            WebkitPrintColorAdjust: "exact",
+            printColorAdjust: "exact",
+          }}
+        />
       </span>
       {wordmark ? (
         <span
